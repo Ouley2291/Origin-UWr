@@ -72,6 +72,20 @@ class FitResult:
     parameters: np.ndarray
     errors: np.ndarray
     r_squared: float
+    chi_squared: float | None = None
+    degrees_of_freedom: int = 0
+
+
+    @property
+    def is_weighted(self):
+        return self.chi_squared is not None
+
+
+    @property
+    def reduced_chi_squared(self):
+        if not self.is_weighted or self.degrees_of_freedom == 0:
+            return None
+        return self.chi_squared / self.degrees_of_freedom
 
 
     def evaluate(self, x):
@@ -79,18 +93,25 @@ class FitResult:
 
 
     def summary(self):
-        lines = [f"{self.model.name}:  y = {self.model.formula}"]
+        weighting = "weighted by Y errors" if self.is_weighted else "unweighted"
+        lines = [f"{self.model.name} ({weighting}):  y = {self.model.formula}"]
         for name, value, error in zip(
             self.model.parameter_names, self.parameters, self.errors, strict=True
         ):
             lines.append(f"{name} = {value:.6g} ± {error:.2g}")
         lines.append(f"R² = {self.r_squared:.6f}")
+        if self.reduced_chi_squared is not None:
+            lines.append(
+                f"χ²/ndf = {self.chi_squared:.4g} / {self.degrees_of_freedom}"
+                f" = {self.reduced_chi_squared:.4g}"
+            )
         return "\n".join(lines)
 
 
-def fit(model, x, y):
+def fit(model, x, y, y_errors=None):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
+    sigma = None if y_errors is None else np.asarray(y_errors, dtype=float)
     parameter_count = len(model.parameter_names)
 
     if len(x) <= parameter_count:
@@ -104,14 +125,34 @@ def fit(model, x, y):
         warnings.simplefilter("ignore", OptimizeWarning)
         try:
             parameters, covariance = curve_fit(
-                model.function, x, y, p0=initial, maxfev=10_000
+                model.function,
+                x,
+                y,
+                p0=initial,
+                sigma=sigma,
+                absolute_sigma=sigma is not None,
+                maxfev=10_000,
             )
         except RuntimeError as error:
             raise ValueError(f"{model.name} fit did not converge") from error
 
     errors = np.sqrt(np.abs(np.diag(covariance)))
     predicted = model.function(x, *parameters)
-    return FitResult(model, parameters, errors, r_squared(y, predicted))
+
+    return FitResult(
+        model=model,
+        parameters=parameters,
+        errors=errors,
+        r_squared=r_squared(y, predicted),
+        chi_squared=chi_squared(y, predicted, sigma),
+        degrees_of_freedom=len(x) - parameter_count,
+    )
+
+
+def chi_squared(y, predicted, sigma):
+    if sigma is None:
+        return None
+    return float(np.sum(((y - predicted) / sigma) ** 2))
 
 
 def r_squared(y, predicted):

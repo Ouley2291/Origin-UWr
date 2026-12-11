@@ -1,5 +1,5 @@
 from .csv_io import read_csv, write_csv
-from .dataset import Dataset, column_letter, parse_number
+from .dataset import Dataset, XYData, column_letter, parse_number
 from .fitting import MODELS, FitModel, FitResult, fit
 
 __all__ = [
@@ -7,6 +7,7 @@ __all__ = [
     "Dataset",
     "FitModel",
     "FitResult",
+    "XYData",
     "column_letter",
     "fit",
     "parse_number",

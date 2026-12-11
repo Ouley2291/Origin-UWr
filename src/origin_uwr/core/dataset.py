@@ -22,6 +22,20 @@ def parse_number(text):
 
 
 @dataclass
+class XYData:
+    x: np.ndarray
+    y: np.ndarray
+    x_label: str
+    y_label: str
+    y_errors: np.ndarray | None = None
+
+
+    @property
+    def point_count(self):
+        return len(self.x)
+
+
+@dataclass
 class Dataset:
     header: list[str] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
@@ -84,14 +98,34 @@ class Dataset:
         return np.array([parse_number(value) for value in self.column(index)])
 
 
-    def xy_data(self, x_index, y_index):
+    def xy_data(self, x_index, y_index, error_index=None):
         x = self.numeric_column(x_index)
         y = self.numeric_column(y_index)
         valid = ~np.isnan(x) & ~np.isnan(y)
+
+        errors = None
+        if error_index is not None:
+            errors = self.numeric_column(error_index)
+            valid &= ~np.isnan(errors)
 
         if not valid.any():
             raise ValueError(
                 f"No numeric pairs in columns "
                 f"'{self.column_name(x_index)}' and '{self.column_name(y_index)}'"
             )
-        return x[valid], y[valid]
+
+        if errors is not None:
+            errors = errors[valid]
+            if np.any(errors <= 0):
+                raise ValueError(
+                    f"Uncertainties in column '{self.column_name(error_index)}' "
+                    f"must be positive"
+                )
+
+        return XYData(
+            x=x[valid],
+            y=y[valid],
+            x_label=self.column_name(x_index),
+            y_label=self.column_name(y_index),
+            y_errors=errors,
+        )

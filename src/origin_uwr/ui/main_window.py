@@ -173,34 +173,32 @@ class MainWindow(QMainWindow):
         return True
 
 
-    def plot_columns(self, x_index, y_index):
-        dataset = self.table.to_dataset()
-
+    def plot_columns(self, x_index, y_index, error_index):
         try:
-            x, y = dataset.xy_data(x_index, y_index)
+            data = self.table.to_dataset().xy_data(x_index, y_index, error_index)
         except ValueError as error:
             QMessageBox.warning(self, "Plot", str(error))
             return
 
-        self.plot_panel.show_plot(
-            x, y, dataset.column_name(x_index), dataset.column_name(y_index)
-        )
-        self.statusBar().showMessage(f"Plotted {len(x)} points")
+        self.plot_panel.show_plot(data)
+        self.statusBar().showMessage(f"Plotted {data.point_count} points")
 
 
-    def fit_columns(self, x_index, y_index, model_name):
-        dataset = self.table.to_dataset()
-
+    def fit_columns(self, x_index, y_index, error_index, model_name):
         try:
-            x, y = dataset.xy_data(x_index, y_index)
-            result = fit(MODELS[model_name], x, y)
+            data = self.table.to_dataset().xy_data(x_index, y_index, error_index)
+            result = fit(MODELS[model_name], data.x, data.y, data.y_errors)
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
             return
 
-        self.plot_panel.show_fit(
-            x, y, dataset.column_name(x_index), dataset.column_name(y_index), result
-        )
-        self.statusBar().showMessage(
-            f"{model_name} fit: R² = {result.r_squared:.6f}"
-        )
+        self.plot_panel.show_fit(data, result)
+        self.statusBar().showMessage(self.fit_status(model_name, result))
+
+
+    @staticmethod
+    def fit_status(model_name, result):
+        status = f"{model_name} fit: R² = {result.r_squared:.6f}"
+        if result.reduced_chi_squared is not None:
+            status += f", χ²/ndf = {result.reduced_chi_squared:.4g}"
+        return status

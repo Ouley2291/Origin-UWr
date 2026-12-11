@@ -49,3 +49,34 @@ def test_summary_contains_parameters():
     assert "a = 2" in text
     assert "b = 1" in text
     assert "R²" in text
+
+
+def test_unweighted_fit_has_no_chi_squared():
+    result = fit(MODELS["Linear"], [0, 1, 2, 3], [1, 3, 5, 7.1])
+
+    assert not result.is_weighted
+    assert result.reduced_chi_squared is None
+    assert "χ²" not in result.summary()
+
+
+def test_weighted_fit_gives_reduced_chi_squared_near_one(rng):
+    sigma = 0.5
+    x = np.linspace(0, 10, 400)
+    y = 2.0 * x + 1.0 + rng.normal(0, sigma, x.size)
+
+    result = fit(MODELS["Linear"], x, y, y_errors=np.full(x.size, sigma))
+
+    assert result.is_weighted
+    assert result.degrees_of_freedom == 398
+    assert result.reduced_chi_squared == pytest.approx(1.0, abs=0.15)
+    assert "χ²/ndf" in result.summary()
+
+
+def test_parameter_errors_follow_given_uncertainties(rng):
+    x = np.linspace(0, 10, 50)
+    y = 2.0 * x + 1.0 + rng.normal(0, 0.1, x.size)
+
+    small = fit(MODELS["Linear"], x, y, y_errors=np.full(x.size, 0.1))
+    large = fit(MODELS["Linear"], x, y, y_errors=np.full(x.size, 1.0))
+
+    np.testing.assert_allclose(large.errors, 10 * small.errors)

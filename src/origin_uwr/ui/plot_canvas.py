@@ -23,12 +23,20 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.draw_idle()
 
 
-    def plot(self, x, y, x_label, y_label, style="Line"):
+    def plot(self, data, style="Line"):
         self.axes.clear()
-        self.axes.plot(x, y, markersize=4, label="Data", **PLOT_STYLES[style])
-        self.axes.set_xlabel(x_label)
-        self.axes.set_ylabel(y_label)
-        self.axes.set_title(f"{y_label} vs {x_label}")
+        options = {"markersize": 4, "label": "Data", **PLOT_STYLES[style]}
+
+        if data.y_errors is None:
+            self.axes.plot(data.x, data.y, **options)
+        else:
+            self.axes.errorbar(
+                data.x, data.y, yerr=data.y_errors, capsize=3, **options
+            )
+
+        self.axes.set_xlabel(data.x_label)
+        self.axes.set_ylabel(data.y_label)
+        self.axes.set_title(f"{data.y_label} vs {data.x_label}")
         self.axes.grid(True, alpha=0.3)
         self.draw_idle()
 

@@ -35,9 +35,11 @@ def test_xy_data_skips_rows_without_numbers():
         header=["x", "y"],
         rows=[["1", "10"], ["2", "abc"], ["3,5", "30"], ["", ""]],
     )
-    x, y = dataset.xy_data(0, 1)
-    np.testing.assert_array_equal(x, [1.0, 3.5])
-    np.testing.assert_array_equal(y, [10.0, 30.0])
+    data = dataset.xy_data(0, 1)
+    np.testing.assert_array_equal(data.x, [1.0, 3.5])
+    np.testing.assert_array_equal(data.y, [10.0, 30.0])
+    assert data.y_errors is None
+    assert (data.x_label, data.y_label) == ("x", "y")
 
 
 def test_xy_data_raises_when_no_numbers():
@@ -75,3 +77,22 @@ def test_trimmed_saves_unnamed_columns_with_empty_header():
     dataset = Dataset(header=["x", "", ""], rows=[["1", "", "5"]])
 
     assert dataset.trimmed().header == ["x", "", ""]
+
+
+def test_xy_data_with_errors_skips_rows_without_error():
+    dataset = Dataset(
+        header=["x", "y", "dy"],
+        rows=[["1", "10", "0,5"], ["2", "20", ""], ["3", "30", "1"]],
+    )
+
+    data = dataset.xy_data(0, 1, error_index=2)
+
+    np.testing.assert_array_equal(data.x, [1.0, 3.0])
+    np.testing.assert_array_equal(data.y_errors, [0.5, 1.0])
+
+
+def test_xy_data_rejects_non_positive_errors():
+    dataset = Dataset(header=["x", "y", "dy"], rows=[["1", "10", "0"]])
+
+    with pytest.raises(ValueError, match="positive"):
+        dataset.xy_data(0, 1, error_index=2)

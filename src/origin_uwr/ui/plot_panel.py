@@ -16,8 +16,8 @@ from .plot_canvas import PLOT_STYLES, PlotCanvas
 
 
 class PlotPanel(QWidget):
-    plot_requested = Signal(int, int)
-    fit_requested = Signal(int, int, str)
+    plot_requested = Signal(int, int, object)
+    fit_requested = Signal(int, int, object, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,6 +30,7 @@ class PlotPanel(QWidget):
     def create_widgets(self):
         self.x_combo = QComboBox()
         self.y_combo = QComboBox()
+        self.error_combo = QComboBox()
         self.style_combo = QComboBox()
         self.style_combo.addItems(PLOT_STYLES.keys())
         self.plot_button = QPushButton("Plot")
@@ -55,6 +56,7 @@ class PlotPanel(QWidget):
         form = QFormLayout(group)
         form.addRow("X column:", self.x_combo)
         form.addRow("Y column:", self.y_combo)
+        form.addRow("Y error:", self.error_combo)
         form.addRow("Style:", self.style_combo)
         form.addRow(self.plot_button)
         return group
@@ -74,7 +76,16 @@ class PlotPanel(QWidget):
 
 
     def selected_columns(self):
-        return self.x_combo.currentIndex(), self.y_combo.currentIndex()
+        return (
+            self.x_combo.currentIndex(),
+            self.y_combo.currentIndex(),
+            self.selected_error_column(),
+        )
+
+
+    def selected_error_column(self):
+        index = self.error_combo.currentIndex()
+        return index - 1 if index > 0 else None
 
 
     def set_columns(self, names):
@@ -85,15 +96,18 @@ class PlotPanel(QWidget):
         if len(names) > 1:
             self.y_combo.setCurrentIndex(1)
 
+        self.error_combo.clear()
+        self.error_combo.addItem("(none)")
+        self.error_combo.addItems(names)
 
-    def show_plot(self, x, y, x_label, y_label):
-        style = self.style_combo.currentText()
-        self.canvas.plot(x, y, x_label, y_label, style)
+
+    def show_plot(self, data):
+        self.canvas.plot(data, self.style_combo.currentText())
 
 
-    def show_fit(self, x, y, x_label, y_label, result):
-        self.show_plot(x, y, x_label, y_label)
-        x_smooth = np.linspace(x.min(), x.max(), 500)
+    def show_fit(self, data, result):
+        self.show_plot(data)
+        x_smooth = np.linspace(data.x.min(), data.x.max(), 500)
         self.canvas.add_curve(x_smooth, result.evaluate(x_smooth), result.model.name)
         self.fit_panel.show_result(result)
 
