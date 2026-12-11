@@ -2,9 +2,17 @@ import csv
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QSplitter
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QMainWindow,
+    QMessageBox,
+    QScrollArea,
+    QSplitter,
+)
 
 from ..core import MODELS, fit, read_csv, write_csv
+from .control_panel import ControlPanel
 from .data_table import DataTable
 from .menu_bar import MenuBar
 from .plot_panel import PlotPanel
@@ -15,7 +23,7 @@ CSV_FILTER = "CSV files (*.csv);;All files (*)"
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.resize(1200, 700)
+        self.resize(1500, 850)
         self.current_path = None
         self.current_delimiter = ","
 
@@ -36,12 +44,25 @@ class MainWindow(QMainWindow):
     def create_central_widget(self):
         self.table = DataTable()
         self.plot_panel = PlotPanel()
+        self.control_panel = ControlPanel()
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.table)
         splitter.addWidget(self.plot_panel)
-        splitter.setSizes([500, 700])
+        splitter.addWidget(self.wrap_in_scroll_area(self.control_panel))
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([480, 680, 340])
         self.setCentralWidget(splitter)
+
+
+    @staticmethod
+    def wrap_in_scroll_area(widget):
+        scroll_area = QScrollArea()
+        scroll_area.setWidget(widget)
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setMinimumWidth(300)
+        return scroll_area
 
 
     def connect_signals(self):
@@ -51,12 +72,17 @@ class MainWindow(QMainWindow):
         self.menu_bar.save_as_requested.connect(self.save_file_as)
         self.menu_bar.quit_requested.connect(self.close)
         self.table.itemChanged.connect(self.mark_modified)
-        self.plot_panel.plot_requested.connect(self.plot_columns)
-        self.plot_panel.fit_requested.connect(self.fit_columns)
+        self.control_panel.plot_requested.connect(self.plot_columns)
+        self.control_panel.fit_requested.connect(self.fit_columns)
 
 
     def refresh_columns(self):
-        self.plot_panel.set_columns(self.table.column_names())
+        self.control_panel.set_columns(self.table.column_names())
+
+
+    def clear_results(self):
+        self.plot_panel.clear_plot()
+        self.control_panel.clear_result()
 
 
     def update_title(self):
@@ -106,7 +132,7 @@ class MainWindow(QMainWindow):
         self.current_path = None
         self.current_delimiter = ","
         self.refresh_columns()
-        self.plot_panel.clear_plot()
+        self.clear_results()
         self.mark_saved()
         self.statusBar().showMessage("New table")
 
@@ -132,7 +158,7 @@ class MainWindow(QMainWindow):
         self.current_path = path
         self.current_delimiter = dataset.delimiter
         self.refresh_columns()
-        self.plot_panel.clear_plot()
+        self.clear_results()
         self.mark_saved()
         self.statusBar().showMessage(f"Loaded {dataset.row_count} rows from {path}")
 
@@ -173,27 +199,36 @@ class MainWindow(QMainWindow):
         return True
 
 
-    def plot_columns(self, x_index, y_index, error_index):
+    def plot_columns(self, settings):
         try:
-            data = self.table.to_dataset().xy_data(x_index, y_index, error_index)
+            data = self.xy_data(settings)
         except ValueError as error:
             QMessageBox.warning(self, "Plot", str(error))
             return
 
-        self.plot_panel.show_plot(data)
+        self.plot_panel.show_plot(data, settings.style)
         self.statusBar().showMessage(f"Plotted {data.point_count} points")
 
 
-    def fit_columns(self, x_index, y_index, error_index, model_name):
+    def fit_columns(self, settings, model_name):
         try:
-            data = self.table.to_dataset().xy_data(x_index, y_index, error_index)
-            result = fit(MODELS[model_name], data.x, data.y, data.y_errors)
+            data = self.xy_data(settings)
+            result = fit(
+                MODELS[model_name], data.x, data.y, data.y_errors, data.x_errors
+            )
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
             return
 
-        self.plot_panel.show_fit(data, result)
+        self.plot_panel.show_fit(data, result, settings.style)
+        self.control_panel.show_fit_result(result)
         self.statusBar().showMessage(self.fit_status(model_name, result))
+
+
+    def xy_data(self, settings):
+        return self.table.to_dataset().xy_data(
+            settings.x_column, settings.y_column, settings.x_error, settings.y_error
+        )
 
 
     @staticmethod

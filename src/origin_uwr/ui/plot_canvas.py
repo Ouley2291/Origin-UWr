@@ -27,11 +27,16 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.axes.clear()
         options = {"markersize": 4, "label": "Data", **PLOT_STYLES[style]}
 
-        if data.y_errors is None:
+        if data.x_errors is None and data.y_errors is None:
             self.axes.plot(data.x, data.y, **options)
         else:
             self.axes.errorbar(
-                data.x, data.y, yerr=data.y_errors, capsize=3, **options
+                data.x,
+                data.y,
+                xerr=data.x_errors,
+                yerr=data.y_errors,
+                capsize=3,
+                **options,
             )
 
         self.axes.set_xlabel(data.x_label)

@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from origin_uwr.core import Dataset, column_letter, parse_number
+from origin_uwr.core import Dataset, Uncertainty, column_letter, parse_number
 
 
 @pytest.mark.parametrize(
@@ -85,7 +85,7 @@ def test_xy_data_with_errors_skips_rows_without_error():
         rows=[["1", "10", "0,5"], ["2", "20", ""], ["3", "30", "1"]],
     )
 
-    data = dataset.xy_data(0, 1, error_index=2)
+    data = dataset.xy_data(0, 1, y_error=Uncertainty.from_column(2))
 
     np.testing.assert_array_equal(data.x, [1.0, 3.0])
     np.testing.assert_array_equal(data.y_errors, [0.5, 1.0])
@@ -95,4 +95,23 @@ def test_xy_data_rejects_non_positive_errors():
     dataset = Dataset(header=["x", "y", "dy"], rows=[["1", "10", "0"]])
 
     with pytest.raises(ValueError, match="positive"):
-        dataset.xy_data(0, 1, error_index=2)
+        dataset.xy_data(0, 1, y_error=Uncertainty.from_column(2))
+
+
+def test_constant_uncertainty_applies_to_every_point():
+    dataset = Dataset(header=["x", "y"], rows=[["1", "10"], ["2", "20"], ["", ""]])
+
+    data = dataset.xy_data(
+        0, 1, x_error=Uncertainty.constant(0.1), y_error=Uncertainty.constant(2.0)
+    )
+
+    np.testing.assert_array_equal(data.x_errors, [0.1, 0.1])
+    np.testing.assert_array_equal(data.y_errors, [2.0, 2.0])
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, math.nan])
+def test_constant_uncertainty_must_be_positive_number(value):
+    dataset = Dataset(header=["x", "y"], rows=[["1", "10"]])
+
+    with pytest.raises(ValueError, match="X uncertainty"):
+        dataset.xy_data(0, 1, x_error=Uncertainty.constant(value))

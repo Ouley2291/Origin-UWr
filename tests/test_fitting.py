@@ -80,3 +80,42 @@ def test_parameter_errors_follow_given_uncertainties(rng):
     large = fit(MODELS["Linear"], x, y, y_errors=np.full(x.size, 1.0))
 
     np.testing.assert_allclose(large.errors, 10 * small.errors)
+
+
+def test_x_errors_only_use_effective_variance(rng):
+    sigma_x = 0.2
+    x_true = np.linspace(0, 10, 400)
+    x = x_true + rng.normal(0, sigma_x, x_true.size)
+    y = 3.0 * x_true + 1.0
+
+    result = fit(MODELS["Linear"], x, y, x_errors=np.full(x.size, sigma_x))
+
+    assert "X errors" in result.weighting
+    np.testing.assert_allclose(result.parameters, [3.0, 1.0], atol=0.1)
+    assert result.reduced_chi_squared == pytest.approx(1.0, abs=0.15)
+
+
+def test_x_and_y_errors_combine(rng):
+    sigma_x, sigma_y = 0.1, 0.4
+    x_true = np.linspace(0, 10, 400)
+    x = x_true + rng.normal(0, sigma_x, x_true.size)
+    y = 2.0 * x_true - 1.0 + rng.normal(0, sigma_y, x_true.size)
+
+    result = fit(
+        MODELS["Linear"],
+        x,
+        y,
+        y_errors=np.full(x.size, sigma_y),
+        x_errors=np.full(x.size, sigma_x),
+    )
+
+    assert "X and Y" in result.weighting
+    assert result.reduced_chi_squared == pytest.approx(1.0, abs=0.15)
+
+
+def test_x_errors_on_flat_curve_need_y_errors():
+    x = np.array([1.0, 2.0, 3.0, 4.0])
+    y = np.array([5.0, 5.0, 5.0, 5.0])
+
+    with pytest.raises(ValueError, match="flat"):
+        fit(MODELS["Linear"], x, y, x_errors=np.full(4, 0.1))

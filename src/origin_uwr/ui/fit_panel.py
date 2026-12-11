@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QLabel,
     QPlainTextEdit,
     QPushButton,
 )
@@ -14,8 +15,8 @@ from ..core import MODELS
 class FitPanel(QGroupBox):
     fit_requested = Signal(str)
 
-    def __init__(self, parent=None):
-        super().__init__("Fit", parent)
+    def __init__(self, title="Fit", parent=None):
+        super().__init__(title, parent)
 
         self.create_widgets()
         self.create_layout()
@@ -26,10 +27,11 @@ class FitPanel(QGroupBox):
         self.model_combo = QComboBox()
         self.model_combo.addItems(MODELS.keys())
         self.fit_button = QPushButton("Fit")
+        self.fit_button.setMinimumHeight(32)
 
         self.result_view = QPlainTextEdit()
         self.result_view.setReadOnly(True)
-        self.result_view.setMaximumHeight(110)
+        self.result_view.setMinimumHeight(140)
         self.result_view.setFont(
             QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         )
@@ -40,6 +42,7 @@ class FitPanel(QGroupBox):
         form = QFormLayout(self)
         form.addRow("Model:", self.model_combo)
         form.addRow(self.fit_button)
+        form.addRow(QLabel("Results:"))
         form.addRow(self.result_view)
 
 

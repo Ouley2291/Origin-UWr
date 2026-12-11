@@ -27,6 +27,7 @@ class XYData:
     y: np.ndarray
     x_label: str
     y_label: str
+    x_errors: np.ndarray | None = None
     y_errors: np.ndarray | None = None
 
 
@@ -98,15 +99,16 @@ class Dataset:
         return np.array([parse_number(value) for value in self.column(index)])
 
 
-    def xy_data(self, x_index, y_index, error_index=None):
+    def xy_data(self, x_index, y_index, x_error=None, y_error=None):
         x = self.numeric_column(x_index)
         y = self.numeric_column(y_index)
-        valid = ~np.isnan(x) & ~np.isnan(y)
+        x_errors = self.uncertainty_values(x_error, "X")
+        y_errors = self.uncertainty_values(y_error, "Y")
 
-        errors = None
-        if error_index is not None:
-            errors = self.numeric_column(error_index)
-            valid &= ~np.isnan(errors)
+        valid = ~np.isnan(x) & ~np.isnan(y)
+        for errors in (x_errors, y_errors):
+            if errors is not None:
+                valid &= ~np.isnan(errors)
 
         if not valid.any():
             raise ValueError(
@@ -114,18 +116,31 @@ class Dataset:
                 f"'{self.column_name(x_index)}' and '{self.column_name(y_index)}'"
             )
 
-        if errors is not None:
-            errors = errors[valid]
-            if np.any(errors <= 0):
-                raise ValueError(
-                    f"Uncertainties in column '{self.column_name(error_index)}' "
-                    f"must be positive"
-                )
-
         return XYData(
             x=x[valid],
             y=y[valid],
             x_label=self.column_name(x_index),
             y_label=self.column_name(y_index),
-            y_errors=errors,
+            x_errors=self.positive_only(x_errors, valid, "X"),
+            y_errors=self.positive_only(y_errors, valid, "Y"),
         )
+
+
+    def uncertainty_values(self, uncertainty, axis):
+        if uncertainty is None or not uncertainty.is_set:
+            return None
+        if uncertainty.column is not None:
+            return self.numeric_column(uncertainty.column)
+        if math.isnan(uncertainty.value) or uncertainty.value <= 0:
+            raise ValueError(f"{axis} uncertainty must be a positive number")
+        return np.full(self.row_count, uncertainty.value)
+
+
+    @staticmethod
+    def positive_only(errors, valid, axis):
+        if errors is None:
+            return None
+        errors = errors[valid]
+        if np.any(errors <= 0):
+            raise ValueError(f"{axis} uncertainties must be positive")
+        return errors

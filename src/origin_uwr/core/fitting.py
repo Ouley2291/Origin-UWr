@@ -74,6 +74,7 @@ class FitResult:
     r_squared: float
     chi_squared: float | None = None
     degrees_of_freedom: int = 0
+    weighting: str = "unweighted"
 
 
     @property
@@ -93,8 +94,7 @@ class FitResult:
 
 
     def summary(self):
-        weighting = "weighted by Y errors" if self.is_weighted else "unweighted"
-        lines = [f"{self.model.name} ({weighting}):  y = {self.model.formula}"]
+        lines = [f"{self.model.name}:  y = {self.model.formula}", f"({self.weighting})"]
         for name, value, error in zip(
             self.model.parameter_names, self.parameters, self.errors, strict=True
         ):
@@ -108,10 +108,14 @@ class FitResult:
         return "\n".join(lines)
 
 
-def fit(model, x, y, y_errors=None):
+EFFECTIVE_VARIANCE_ITERATIONS = 5
+
+
+def fit(model, x, y, y_errors=None, x_errors=None):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
-    sigma = None if y_errors is None else np.asarray(y_errors, dtype=float)
+    sigma_y = as_array_or_none(y_errors)
+    sigma_x = as_array_or_none(x_errors)
     parameter_count = len(model.parameter_names)
 
     if len(x) <= parameter_count:
@@ -121,20 +125,13 @@ def fit(model, x, y, y_errors=None):
 
     initial = model.initial_guess(x, y) if model.initial_guess else None
 
-    with warnings.catch_warnings(), np.errstate(all="ignore"):
-        warnings.simplefilter("ignore", OptimizeWarning)
-        try:
-            parameters, covariance = curve_fit(
-                model.function,
-                x,
-                y,
-                p0=initial,
-                sigma=sigma,
-                absolute_sigma=sigma is not None,
-                maxfev=10_000,
-            )
-        except RuntimeError as error:
-            raise ValueError(f"{model.name} fit did not converge") from error
+    if sigma_x is None:
+        parameters, covariance = run_curve_fit(model, x, y, initial, sigma_y)
+        sigma = sigma_y
+    else:
+        parameters, covariance, sigma = effective_variance_fit(
+            model, x, y, initial, sigma_x, sigma_y
+        )
 
     errors = np.sqrt(np.abs(np.diag(covariance)))
     predicted = model.function(x, *parameters)
@@ -146,7 +143,72 @@ def fit(model, x, y, y_errors=None):
         r_squared=r_squared(y, predicted),
         chi_squared=chi_squared(y, predicted, sigma),
         degrees_of_freedom=len(x) - parameter_count,
+        weighting=describe_weighting(sigma_x, sigma_y),
     )
+
+
+def as_array_or_none(values):
+    return None if values is None else np.asarray(values, dtype=float)
+
+
+def run_curve_fit(model, x, y, initial, sigma):
+    with warnings.catch_warnings(), np.errstate(all="ignore"):
+        warnings.simplefilter("ignore", OptimizeWarning)
+        try:
+            return curve_fit(
+                model.function,
+                x,
+                y,
+                p0=initial,
+                sigma=sigma,
+                absolute_sigma=sigma is not None,
+                maxfev=10_000,
+            )
+        except RuntimeError as error:
+            raise ValueError(f"{model.name} fit did not converge") from error
+
+
+def effective_variance_fit(model, x, y, initial, sigma_x, sigma_y):
+    parameters, covariance = run_curve_fit(model, x, y, initial, sigma_y)
+
+    for _ in range(EFFECTIVE_VARIANCE_ITERATIONS):
+        sigma = effective_sigma(model, x, parameters, sigma_x, sigma_y)
+        parameters, covariance = run_curve_fit(model, x, y, parameters, sigma)
+
+    return parameters, covariance, sigma
+
+
+def effective_sigma(model, x, parameters, sigma_x, sigma_y):
+    slope = derivative(model.function, x, parameters)
+    variance = (slope * sigma_x) ** 2
+    if sigma_y is not None:
+        variance = variance + sigma_y**2
+    sigma = np.sqrt(variance)
+
+    positive = sigma[sigma > 0]
+    if positive.size == 0:
+        raise ValueError(
+            "X uncertainties have no effect on a flat curve, add Y uncertainties"
+        )
+    return np.maximum(sigma, positive.min() * 1e-3)
+
+
+def derivative(function, x, parameters):
+    step = 1e-6 * np.maximum(np.abs(x), 1.0)
+    with np.errstate(all="ignore"):
+        forward = function(x + step, *parameters)
+        backward = function(x - step, *parameters)
+    return (forward - backward) / (2 * step)
+
+
+def describe_weighting(sigma_x, sigma_y):
+    if sigma_x is not None and sigma_y is not None:
+        return "weighted by X and Y errors, effective variance"
+    if sigma_x is not None:
+        return "weighted by X errors, effective variance"
+    if sigma_y is not None:
+        return "weighted by Y errors"
+    return "unweighted"
 
 
 def chi_squared(y, predicted, sigma):
