@@ -1,4 +1,14 @@
 from .csv_io import read_csv
 from .dataset import Dataset, column_letter, parse_number
+from .fitting import MODELS, FitModel, FitResult, fit
 
-__all__ = ["Dataset", "column_letter", "parse_number", "read_csv"]
+__all__ = [
+    "MODELS",
+    "Dataset",
+    "FitModel",
+    "FitResult",
+    "column_letter",
+    "fit",
+    "parse_number",
+    "read_csv",
+]

@@ -1,7 +1,15 @@
 from .data_table import DataTable
+from .fit_panel import FitPanel
 from .main_window import MainWindow
 from .menu_bar import MenuBar
 from .plot_canvas import PlotCanvas
 from .plot_panel import PlotPanel
 
-__all__ = ["DataTable", "MainWindow", "MenuBar", "PlotCanvas", "PlotPanel"]
+__all__ = [
+    "DataTable",
+    "FitPanel",
+    "MainWindow",
+    "MenuBar",
+    "PlotCanvas",
+    "PlotPanel",
+]

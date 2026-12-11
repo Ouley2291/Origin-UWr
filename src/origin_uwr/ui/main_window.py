@@ -3,7 +3,7 @@ import csv
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QSplitter
 
-from ..core import read_csv
+from ..core import MODELS, fit, read_csv
 from .data_table import DataTable
 from .menu_bar import MenuBar
 from .plot_panel import PlotPanel
@@ -44,6 +44,7 @@ class MainWindow(QMainWindow):
         self.menu_bar.open_requested.connect(self.open_file)
         self.menu_bar.quit_requested.connect(self.close)
         self.plot_panel.plot_requested.connect(self.plot_columns)
+        self.plot_panel.fit_requested.connect(self.fit_columns)
 
 
     def refresh_columns(self):
@@ -95,3 +96,21 @@ class MainWindow(QMainWindow):
             x, y, dataset.column_name(x_index), dataset.column_name(y_index)
         )
         self.statusBar().showMessage(f"Plotted {len(x)} points")
+
+
+    def fit_columns(self, x_index, y_index, model_name):
+        dataset = self.table.to_dataset()
+
+        try:
+            x, y = dataset.xy_data(x_index, y_index)
+            result = fit(MODELS[model_name], x, y)
+        except ValueError as error:
+            QMessageBox.warning(self, "Fit", str(error))
+            return
+
+        self.plot_panel.show_fit(
+            x, y, dataset.column_name(x_index), dataset.column_name(y_index), result
+        )
+        self.statusBar().showMessage(
+            f"{model_name} fit: R² = {result.r_squared:.6f}"
+        )

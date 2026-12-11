@@ -1,4 +1,5 @@
-from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem
 
 from ..core import Dataset, column_letter
 
@@ -55,3 +56,21 @@ class DataTable(QTableWidget):
     def cell_text(self, row, column):
         item = self.item(row, column)
         return item.text() if item else ""
+
+
+    def keyPressEvent(self, event):
+        clear_keys = (Qt.Key.Key_Delete, Qt.Key.Key_Backspace)
+        is_editing = self.state() == QAbstractItemView.State.EditingState
+
+        if event.key() in clear_keys and not is_editing:
+            self.clear_selected_cells()
+            if event.key() == Qt.Key.Key_Backspace:
+                self.edit(self.currentIndex())
+            return
+
+        super().keyPressEvent(event)
+
+
+    def clear_selected_cells(self):
+        for item in self.selectedItems():
+            item.setText("")

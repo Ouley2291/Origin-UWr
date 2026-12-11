@@ -25,9 +25,15 @@ class PlotCanvas(FigureCanvasQTAgg):
 
     def plot(self, x, y, x_label, y_label, style="Line"):
         self.axes.clear()
-        self.axes.plot(x, y, markersize=4, **PLOT_STYLES[style])
+        self.axes.plot(x, y, markersize=4, label="Data", **PLOT_STYLES[style])
         self.axes.set_xlabel(x_label)
         self.axes.set_ylabel(y_label)
         self.axes.set_title(f"{y_label} vs {x_label}")
         self.axes.grid(True, alpha=0.3)
+        self.draw_idle()
+
+
+    def add_curve(self, x, y, label):
+        self.axes.plot(x, y, linestyle="-", linewidth=2, label=label)
+        self.axes.legend()
         self.draw_idle()
