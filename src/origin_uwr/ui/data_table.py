@@ -1,10 +1,50 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem
+from PySide6.QtGui import QColor, QPen
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QStyle,
+    QStyledItemDelegate,
+    QTableWidget,
+    QTableWidgetItem,
+)
+
+from ..core import Dataset, column_letter
+from .theme import ACCENT, RANGE_SELECTION
 
 DEFAULT_ROWS = 100
 DEFAULT_COLUMNS = 52
+CURRENT_CELL_BORDER = 2
 
-from ..core import Dataset, column_letter
+
+class CellDelegate(QStyledItemDelegate):
+    def __init__(self, table):
+        super().__init__(table)
+        self.table = table
+
+
+    def paint(self, painter, option, index):
+        is_current = index == self.table.currentIndex()
+        is_selected = bool(option.state & QStyle.StateFlag.State_Selected)
+
+        option.state &= ~QStyle.StateFlag.State_Selected
+        option.state &= ~QStyle.StateFlag.State_HasFocus
+
+        if is_selected and not is_current:
+            painter.fillRect(option.rect, QColor(RANGE_SELECTION))
+
+        super().paint(painter, option, index)
+
+        if is_current:
+            self.draw_border(painter, option.rect)
+
+
+    @staticmethod
+    def draw_border(painter, rect):
+        painter.save()
+        painter.setPen(QPen(QColor(ACCENT), CURRENT_CELL_BORDER))
+        half = CURRENT_CELL_BORDER // 2
+        painter.drawRect(rect.adjusted(half, half, -half, -half))
+        painter.restore()
 
 
 class DataTable(QTableWidget):
@@ -13,6 +53,7 @@ class DataTable(QTableWidget):
         self.default_rows = rows
         self.default_columns = columns
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setItemDelegate(CellDelegate(self))
         self.reset_table()
 
 

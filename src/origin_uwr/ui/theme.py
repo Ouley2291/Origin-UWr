@@ -1,0 +1,325 @@
+from pathlib import Path
+
+import matplotlib
+from matplotlib import font_manager
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
+
+FONTS_DIR = Path(__file__).resolve().parent.parent / "resources" / "fonts"
+
+NAVY = "#011627"
+WHITE = "#FDFFFC"
+TEAL = "#2EC4B6"
+
+UI_FONTS = ["Alata", "Segoe UI Variable Text", "Noto Sans", "Segoe UI"]
+MONO_FONTS = ["Cascadia Mono", "JetBrains Mono", "Consolas", "DejaVu Sans Mono"]
+PLOT_FONTS = ["Alata", "Segoe UI", "Noto Sans", "DejaVu Sans"]
+FONT_SIZE = 10
+
+
+def mix(color, other, amount):
+    first = QColor(color)
+    second = QColor(other)
+    red = round(first.red() + (second.red() - first.red()) * amount)
+    green = round(first.green() + (second.green() - first.green()) * amount)
+    blue = round(first.blue() + (second.blue() - first.blue()) * amount)
+    return QColor(red, green, blue).name()
+
+
+BACKGROUND = NAVY
+TEXT = WHITE
+ACCENT = TEAL
+
+SURFACE = mix(BACKGROUND, TEXT, 0.05)
+HEADER = mix(BACKGROUND, TEXT, 0.10)
+BORDER = mix(BACKGROUND, TEXT, 0.20)
+MUTED_TEXT = mix(TEXT, BACKGROUND, 0.40)
+SELECTION = mix(ACCENT, BACKGROUND, 0.55)
+RANGE_SELECTION = mix(SURFACE, ACCENT, 0.15)
+BUTTON = mix(ACCENT, BACKGROUND, 0.35)
+BUTTON_HOVER = mix(ACCENT, BACKGROUND, 0.20)
+BUTTON_PRESSED = mix(ACCENT, BACKGROUND, 0.50)
+BUTTON_TEXT = TEXT
+
+DATA_COLOR = TEXT
+FIT_COLOR = ACCENT
+GRID_COLOR = mix(SURFACE, TEXT, 0.10)
+
+
+def apply_theme(app):
+    app.setStyle("Fusion")
+    load_bundled_fonts()
+    app.setFont(ui_font())
+    app.setPalette(create_palette())
+    app.setStyleSheet(font_style_sheet() + STYLE_SHEET)
+    configure_matplotlib()
+
+
+def load_bundled_fonts():
+    for path in sorted(FONTS_DIR.glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(path))
+        font_manager.fontManager.addfont(str(path))
+
+
+def first_installed(candidates):
+    installed = set(QFontDatabase.families())
+    for family in candidates:
+        if family in installed:
+            return family
+    return candidates[-1]
+
+
+def ui_font():
+    return QFont(first_installed(UI_FONTS), FONT_SIZE)
+
+
+def mono_font():
+    return QFont(first_installed(MONO_FONTS), FONT_SIZE)
+
+
+def font_style_sheet():
+    ui_family = first_installed(UI_FONTS)
+    mono_family = first_installed(MONO_FONTS)
+    return f"""
+QWidget {{
+    font-family: "{ui_family}";
+    font-size: {FONT_SIZE}pt;
+}}
+QPlainTextEdit {{
+    font-family: "{mono_family}";
+}}
+"""
+
+
+def create_palette():
+    palette = QPalette()
+    roles = {
+        QPalette.ColorRole.Window: BACKGROUND,
+        QPalette.ColorRole.WindowText: TEXT,
+        QPalette.ColorRole.Base: SURFACE,
+        QPalette.ColorRole.AlternateBase: HEADER,
+        QPalette.ColorRole.Text: TEXT,
+        QPalette.ColorRole.Button: HEADER,
+        QPalette.ColorRole.ButtonText: TEXT,
+        QPalette.ColorRole.BrightText: ACCENT,
+        QPalette.ColorRole.Highlight: SELECTION,
+        QPalette.ColorRole.HighlightedText: TEXT,
+        QPalette.ColorRole.ToolTipBase: HEADER,
+        QPalette.ColorRole.ToolTipText: TEXT,
+        QPalette.ColorRole.PlaceholderText: MUTED_TEXT,
+        QPalette.ColorRole.Light: BORDER,
+        QPalette.ColorRole.Midlight: BORDER,
+        QPalette.ColorRole.Mid: BORDER,
+        QPalette.ColorRole.Dark: BACKGROUND,
+        QPalette.ColorRole.Shadow: BACKGROUND,
+    }
+    for role, color in roles.items():
+        palette.setColor(role, QColor(color))
+    return palette
+
+
+def configure_matplotlib():
+    matplotlib.rcParams.update({
+        "font.family": "sans-serif",
+        "font.sans-serif": PLOT_FONTS,
+        "font.size": FONT_SIZE,
+        "text.color": TEXT,
+        "figure.facecolor": BACKGROUND,
+        "axes.facecolor": SURFACE,
+        "axes.edgecolor": BORDER,
+        "axes.labelcolor": TEXT,
+        "axes.titlecolor": TEXT,
+        "axes.titleweight": "normal",
+        "axes.titlesize": "large",
+        "xtick.color": BORDER,
+        "ytick.color": BORDER,
+        "xtick.labelcolor": MUTED_TEXT,
+        "ytick.labelcolor": MUTED_TEXT,
+        "legend.frameon": False,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "savefig.facecolor": BACKGROUND,
+    })
+
+
+STYLE_SHEET = f"""
+QMenuBar {{
+    background: {BACKGROUND};
+    color: {TEXT};
+    padding: 2px 4px;
+    border-bottom: 1px solid {BORDER};
+}}
+QMenuBar::item {{
+    background: transparent;
+    padding: 6px 12px;
+    border-radius: 4px;
+}}
+QMenuBar::item:selected {{
+    background: {ACCENT};
+    color: {BACKGROUND};
+}}
+QMenu {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    padding: 4px;
+}}
+QMenu::item {{
+    padding: 6px 28px 6px 16px;
+    border-radius: 4px;
+}}
+QMenu::item:selected {{
+    background: {SELECTION};
+}}
+QMenu::separator {{
+    height: 1px;
+    background: {BORDER};
+    margin: 4px 8px;
+}}
+
+QStatusBar {{
+    background: {BACKGROUND};
+    color: {MUTED_TEXT};
+    border-top: 1px solid {BORDER};
+}}
+
+QToolTip {{
+    background: {HEADER};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    padding: 6px;
+}}
+
+QGroupBox {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+    margin-top: 16px;
+    padding: 12px 8px 8px 8px;
+}}
+QGroupBox::title {{
+    subcontrol-origin: margin;
+    left: 12px;
+    padding: 0 4px;
+    color: {ACCENT};
+}}
+
+QPushButton {{
+    background: {BUTTON};
+    color: {BUTTON_TEXT};
+    border: none;
+    border-radius: 6px;
+    padding: 6px 16px;
+    font-weight: 600;
+}}
+QPushButton:hover {{
+    background: {BUTTON_HOVER};
+}}
+QPushButton:pressed {{
+    background: {BUTTON_PRESSED};
+}}
+
+QLineEdit, QPlainTextEdit {{
+    background: {BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: 5px;
+    padding: 4px 6px;
+    selection-background-color: {SELECTION};
+    selection-color: {TEXT};
+}}
+QLineEdit:focus, QPlainTextEdit:focus {{
+    border: 1px solid {ACCENT};
+}}
+
+QComboBox {{
+    background: {BACKGROUND};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: 5px;
+    padding: 4px 6px;
+}}
+QComboBox:focus, QComboBox:on {{
+    border: 1px solid {ACCENT};
+}}
+QComboBox QAbstractItemView {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    selection-background-color: {SELECTION};
+    selection-color: {TEXT};
+    outline: none;
+}}
+
+QTableWidget {{
+    background: {SURFACE};
+    color: {TEXT};
+    gridline-color: {BORDER};
+    border: none;
+    selection-background-color: transparent;
+    selection-color: {TEXT};
+}}
+QTableWidget QLineEdit {{
+    background: {SURFACE};
+    border: 2px solid {ACCENT};
+    border-radius: 0;
+    padding: 0 2px;
+}}
+QHeaderView::section {{
+    background: {HEADER};
+    color: {TEXT};
+    border: none;
+    border-right: 1px solid {BORDER};
+    border-bottom: 1px solid {BORDER};
+    padding: 4px 6px;
+}}
+QHeaderView::section:checked {{
+    background: {SELECTION};
+    color: {TEXT};
+}}
+QTableCornerButton::section {{
+    background: {HEADER};
+    border: none;
+    border-right: 1px solid {BORDER};
+    border-bottom: 1px solid {BORDER};
+}}
+
+QScrollBar:vertical, QScrollBar:horizontal {{
+    background: {BACKGROUND};
+    border: none;
+    margin: 0;
+}}
+QScrollBar:vertical {{
+    width: 12px;
+}}
+QScrollBar:horizontal {{
+    height: 12px;
+}}
+QScrollBar::handle {{
+    background: {BORDER};
+    border-radius: 4px;
+    margin: 2px;
+}}
+QScrollBar::handle:vertical {{
+    min-height: 24px;
+}}
+QScrollBar::handle:horizontal {{
+    min-width: 24px;
+}}
+QScrollBar::handle:hover {{
+    background: {MUTED_TEXT};
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    width: 0;
+    height: 0;
+}}
+QScrollBar::add-page, QScrollBar::sub-page {{
+    background: none;
+}}
+
+QSplitter::handle {{
+    background: {BACKGROUND};
+}}
+QSplitter::handle:hover {{
+    background: {SELECTION};
+}}
+"""

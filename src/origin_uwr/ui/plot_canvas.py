@@ -1,6 +1,8 @@
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 
+from .theme import DATA_COLOR, FIT_COLOR, GRID_COLOR
+
 PLOT_STYLES = {
     "Line": {"linestyle": "-", "marker": ""},
     "Scatter": {"linestyle": "", "marker": "o"},
@@ -19,13 +21,18 @@ class PlotCanvas(FigureCanvasQTAgg):
 
     def clear_plot(self):
         self.axes.clear()
-        self.axes.grid(True, alpha=0.3)
+        self.axes.grid(True, color=GRID_COLOR, linewidth=0.8)
         self.draw_idle()
 
 
     def plot(self, data, style="Line"):
         self.axes.clear()
-        options = {"markersize": 4, "label": "Data", **PLOT_STYLES[style]}
+        options = {
+            "color": DATA_COLOR,
+            "markersize": 5,
+            "label": "Data",
+            **PLOT_STYLES[style],
+        }
 
         if data.x_errors is None and data.y_errors is None:
             self.axes.plot(data.x, data.y, **options)
@@ -42,11 +49,11 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.axes.set_xlabel(data.x_label)
         self.axes.set_ylabel(data.y_label)
         self.axes.set_title(f"{data.y_label} vs {data.x_label}")
-        self.axes.grid(True, alpha=0.3)
+        self.axes.grid(True, color=GRID_COLOR, linewidth=0.8)
         self.draw_idle()
 
 
     def add_curve(self, x, y, label):
-        self.axes.plot(x, y, linestyle="-", linewidth=2, label=label)
+        self.axes.plot(x, y, color=FIT_COLOR, linestyle="-", linewidth=2.5, label=label)
         self.axes.legend()
         self.draw_idle()

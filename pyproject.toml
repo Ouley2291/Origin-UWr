@@ -29,6 +29,10 @@ dev = [
 where = ["src"]
 
 
+[tool.setuptools.package-data]
+origin_uwr = ["resources/fonts/*"]
+
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

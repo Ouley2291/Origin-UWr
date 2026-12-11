@@ -1,5 +1,4 @@
 from PySide6.QtCore import Signal
-from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -32,9 +31,6 @@ class FitPanel(QGroupBox):
         self.result_view = QPlainTextEdit()
         self.result_view.setReadOnly(True)
         self.result_view.setMinimumHeight(140)
-        self.result_view.setFont(
-            QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
-        )
         self.result_view.setPlaceholderText("Fit results will appear here")
 
 
