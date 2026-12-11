@@ -1,6 +1,6 @@
-import csv
-
 from PySide6.QtWidgets import QTableWidget, QTableWidgetItem
+
+from ..core import Dataset, column_letter
 
 
 class DataTable(QTableWidget):
@@ -19,65 +19,39 @@ class DataTable(QTableWidget):
 
 
     def set_default_headers(self):
-        labels = [self.column_letter(i) for i in range(self.columnCount())]
+        labels = [column_letter(i) for i in range(self.columnCount())]
         self.setHorizontalHeaderLabels(labels)
 
 
-    @staticmethod
-    def column_letter(index):
-        letters = ""
-        index += 1
-        while index > 0:
-            index, remainder = divmod(index - 1, 26)
-            letters = chr(ord("A") + remainder) + letters
-        return letters
-
-
-    def load_csv(self, path):
-        header, rows = self.read_csv(path)
-        self.show_data(header, rows)
-
-
-    def read_csv(self, path):
-        with open(path, newline="", encoding="utf-8-sig") as file:
-            sample = file.read(4096)
-            file.seek(0)
-            dialect = self.detect_dialect(sample)
-            all_rows = list(csv.reader(file, dialect))
-
-        if not all_rows:
-            return [], []
-        return all_rows[0], all_rows[1:]
-
-
-    @staticmethod
-    def detect_dialect(sample):
-        try:
-            return csv.Sniffer().sniff(sample, delimiters=",;\t")
-        except csv.Error:
-            return csv.excel
-
-
-    def show_data(self, header, rows):
-        column_count = max([len(header), *(len(row) for row in rows)])
-
+    def show_dataset(self, dataset):
         self.clear()
-        self.setRowCount(len(rows))
-        self.setColumnCount(column_count)
-        self.set_headers(header)
-        self.fill_cells(rows)
+        self.setRowCount(dataset.row_count)
+        self.setColumnCount(dataset.column_count)
+        self.setHorizontalHeaderLabels(dataset.column_names())
+        self.fill_cells(dataset.rows)
         self.resizeColumnsToContents()
-
-
-    def set_headers(self, header):
-        labels = [
-            header[i] if i < len(header) and header[i] else self.column_letter(i)
-            for i in range(self.columnCount())
-        ]
-        self.setHorizontalHeaderLabels(labels)
 
 
     def fill_cells(self, rows):
         for row_index, row in enumerate(rows):
             for column_index, value in enumerate(row):
                 self.setItem(row_index, column_index, QTableWidgetItem(value))
+
+
+    def column_names(self):
+        return [
+            self.horizontalHeaderItem(i).text() for i in range(self.columnCount())
+        ]
+
+
+    def to_dataset(self):
+        rows = [
+            [self.cell_text(row, column) for column in range(self.columnCount())]
+            for row in range(self.rowCount())
+        ]
+        return Dataset(header=self.column_names(), rows=rows)
+
+
+    def cell_text(self, row, column):
+        item = self.item(row, column)
+        return item.text() if item else ""

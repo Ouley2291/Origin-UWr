@@ -1,0 +1,46 @@
+import math
+
+import numpy as np
+import pytest
+
+from origin_uwr.core import Dataset, column_letter, parse_number
+
+
+@pytest.mark.parametrize(
+    ("index", "expected"), [(0, "A"), (25, "Z"), (26, "AA"), (701, "ZZ")]
+)
+def test_column_letter(index, expected):
+    assert column_letter(index) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"), [("1.5", 1.5), ("1,5", 1.5), (" 2 ", 2.0), ("-3e2", -300.0)]
+)
+def test_parse_number(text, expected):
+    assert parse_number(text) == expected
+
+
+def test_parse_number_returns_nan_for_text():
+    assert math.isnan(parse_number("abc"))
+    assert math.isnan(parse_number(""))
+
+
+def test_column_names_fill_missing_with_letters():
+    dataset = Dataset(header=["x", ""], rows=[["1", "2", "3"]])
+    assert dataset.column_names() == ["x", "B", "C"]
+
+
+def test_xy_data_skips_rows_without_numbers():
+    dataset = Dataset(
+        header=["x", "y"],
+        rows=[["1", "10"], ["2", "abc"], ["3,5", "30"], ["", ""]],
+    )
+    x, y = dataset.xy_data(0, 1)
+    np.testing.assert_array_equal(x, [1.0, 3.5])
+    np.testing.assert_array_equal(y, [10.0, 30.0])
+
+
+def test_xy_data_raises_when_no_numbers():
+    dataset = Dataset(header=["a", "b"], rows=[["x", "y"]])
+    with pytest.raises(ValueError):
+        dataset.xy_data(0, 1)
