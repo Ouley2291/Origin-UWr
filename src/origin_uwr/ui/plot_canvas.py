@@ -2,7 +2,7 @@ import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 
-from .plot_themes import DEFAULT_PLOT_THEME, PLOT_THEMES
+from .plot_themes import APP_THEME
 
 PLOT_STYLES = {
     "Line": {"linestyle": "-", "marker": ""},
@@ -18,15 +18,15 @@ class PlotCanvas(FigureCanvasQTAgg):
         super().__init__(self.figure)
         self.setParent(parent)
 
-        self.plot_theme = PLOT_THEMES[DEFAULT_PLOT_THEME]
+        self.plot_theme = APP_THEME
         self.data = None
         self.style = "Line"
         self.curve = None
         self.render()
 
 
-    def set_plot_theme(self, name):
-        self.plot_theme = PLOT_THEMES[name]
+    def set_plot_theme(self, theme):
+        self.plot_theme = theme
         self.render()
 
 
@@ -51,11 +51,12 @@ class PlotCanvas(FigureCanvasQTAgg):
     def render(self, theme=None):
         theme = theme or self.plot_theme
 
-        with matplotlib.rc_context(theme.rc):
+        with matplotlib.rc_context(theme.rc()):
             self.figure.clear()
             self.figure.set_facecolor(theme.background)
             self.axes = self.figure.add_subplot()
-            self.axes.grid(True, color=theme.grid_color, linewidth=0.8)
+            if theme.show_grid:
+                self.axes.grid(True, color=theme.grid_color, linewidth=0.8)
 
             if self.data is not None:
                 self.draw_data(theme)
@@ -69,7 +70,8 @@ class PlotCanvas(FigureCanvasQTAgg):
         data = self.data
         options = {
             "color": theme.data_color,
-            "markersize": 5,
+            "linewidth": theme.data_line_width,
+            "markersize": theme.marker_size,
             "label": "Data",
             **PLOT_STYLES[self.style],
         }
@@ -82,6 +84,7 @@ class PlotCanvas(FigureCanvasQTAgg):
                 data.y,
                 xerr=data.x_errors,
                 yerr=data.y_errors,
+                elinewidth=theme.data_line_width,
                 capsize=3,
                 **options,
             )
@@ -94,18 +97,20 @@ class PlotCanvas(FigureCanvasQTAgg):
     def draw_curve(self, theme):
         x, y, label = self.curve
         self.axes.plot(
-            x, y, color=theme.fit_color, linestyle="-", linewidth=2.5, label=label
+            x,
+            y,
+            color=theme.fit_color,
+            linestyle="-",
+            linewidth=theme.fit_line_width,
+            label=label,
         )
         self.axes.legend()
 
 
-    def export(self, path, theme_name):
-        theme = PLOT_THEMES[theme_name]
+    def export(self, path, theme):
         self.render(theme)
         try:
-            with matplotlib.rc_context(theme.rc):
-                self.figure.savefig(
-                    path, dpi=EXPORT_DPI, facecolor=theme.background
-                )
+            with matplotlib.rc_context(theme.rc()):
+                self.figure.savefig(path, dpi=EXPORT_DPI, facecolor=theme.background)
         finally:
             self.render()

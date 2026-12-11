@@ -286,6 +286,24 @@ QScrollBar::add-page, QScrollBar::sub-page {{
     background: none;
 }}
 
+QCheckBox {{
+    spacing: 8px;
+}}
+QCheckBox::indicator {{
+    width: 14px;
+    height: 14px;
+    border: 1px solid {MUTED_TEXT};
+    border-radius: 3px;
+    background: {BACKGROUND};
+}}
+QCheckBox::indicator:hover {{
+    border-color: {ACCENT};
+}}
+QCheckBox::indicator:checked {{
+    background: {ACCENT};
+    border-color: {ACCENT};
+}}
+
 QSplitter::handle {{
     background: {BACKGROUND};
 }}

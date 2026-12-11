@@ -5,6 +5,8 @@ from .main_window import MainWindow
 from .menu_bar import MenuBar
 from .plot_canvas import PlotCanvas
 from .plot_panel import PlotPanel
+from .plot_style_dialog import PlotStyleDialog
+from .plot_themes import PlotTheme, ThemeLibrary
 from .uncertainty_input import UncertaintyInput
 
 __all__ = [
@@ -16,5 +18,8 @@ __all__ = [
     "PlotCanvas",
     "PlotPanel",
     "PlotSettings",
+    "PlotStyleDialog",
+    "PlotTheme",
+    "ThemeLibrary",
     "UncertaintyInput",
 ]

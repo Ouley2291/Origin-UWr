@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -13,7 +14,8 @@ from PySide6.QtWidgets import (
 from ..core import Uncertainty
 from .fit_panel import FitPanel
 from .plot_canvas import PLOT_STYLES
-from .plot_themes import DEFAULT_PLOT_THEME, PLOT_THEMES
+from .plot_style_dialog import PlotStyleDialog
+from .plot_themes import BUILT_IN_THEMES, CUSTOM_THEME_NAME, DEFAULT_PLOT_THEME
 from .uncertainty_input import UncertaintyInput
 
 
@@ -29,10 +31,11 @@ class PlotSettings:
 class ControlPanel(QWidget):
     plot_requested = Signal(object)
     fit_requested = Signal(object, str)
-    plot_theme_changed = Signal(str)
+    plot_theme_changed = Signal(object)
 
-    def __init__(self, parent=None):
+    def __init__(self, theme_library, parent=None):
         super().__init__(parent)
+        self.theme_library = theme_library
 
         self.create_widgets()
         self.create_layout()
@@ -49,12 +52,15 @@ class ControlPanel(QWidget):
         self.style_combo = QComboBox()
         self.style_combo.addItems(PLOT_STYLES.keys())
         self.theme_combo = QComboBox()
-        self.theme_combo.addItems(PLOT_THEMES.keys())
+        self.theme_combo.addItems(self.theme_library.themes().keys())
         self.theme_combo.setCurrentText(DEFAULT_PLOT_THEME)
         self.theme_combo.setToolTip(
             "App: plot matches the application colors\n"
-            "White (report): black on white, ready for printing"
+            "White (report): black on white, ready for printing\n"
+            "Dark: neutral dark background\n"
+            "Custom: your own style, edit it with Customize…"
         )
+        self.customize_button = QPushButton("Customize…")
         self.plot_button = QPushButton("Plot")
         self.plot_button.setMinimumHeight(32)
 
@@ -89,15 +95,43 @@ class ControlPanel(QWidget):
         group = QGroupBox("3. Plot")
         form = QFormLayout(group)
         form.addRow("Style:", self.style_combo)
-        form.addRow("Theme:", self.theme_combo)
+        theme_row = QHBoxLayout()
+        theme_row.addWidget(self.theme_combo, stretch=1)
+        theme_row.addWidget(self.customize_button)
+        form.addRow("Theme:", theme_row)
         form.addRow(self.plot_button)
         return group
 
 
     def connect_signals(self):
         self.plot_button.clicked.connect(self.on_plot_clicked)
-        self.theme_combo.currentTextChanged.connect(self.plot_theme_changed)
+        self.theme_combo.currentTextChanged.connect(self.on_theme_selected)
+        self.customize_button.clicked.connect(self.customize_theme)
         self.fit_panel.fit_requested.connect(self.on_fit_requested)
+
+
+    def current_theme(self):
+        return self.theme_library.get(self.theme_combo.currentText())
+
+
+    def on_theme_selected(self, name):
+        self.plot_theme_changed.emit(self.theme_library.get(name))
+
+
+    def customize_theme(self):
+        original = self.current_theme()
+        dialog = PlotStyleDialog(original, BUILT_IN_THEMES, self)
+        dialog.preview_changed.connect(self.plot_theme_changed)
+
+        if not dialog.exec():
+            self.plot_theme_changed.emit(original)
+            return
+
+        self.theme_library.set_custom(dialog.theme())
+        if self.theme_combo.currentText() == CUSTOM_THEME_NAME:
+            self.plot_theme_changed.emit(self.theme_library.custom)
+        else:
+            self.theme_combo.setCurrentText(CUSTOM_THEME_NAME)
 
 
     def on_plot_clicked(self):

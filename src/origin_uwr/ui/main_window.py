@@ -16,6 +16,7 @@ from .control_panel import ControlPanel
 from .data_table import DataTable
 from .menu_bar import MenuBar
 from .plot_panel import PlotPanel
+from .plot_themes import ThemeLibrary
 
 CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
@@ -44,8 +45,9 @@ class MainWindow(QMainWindow):
 
     def create_central_widget(self):
         self.table = DataTable()
-        self.plot_panel = PlotPanel()
-        self.control_panel = ControlPanel()
+        self.theme_library = ThemeLibrary(parent=self)
+        self.plot_panel = PlotPanel(self.theme_library)
+        self.control_panel = ControlPanel(self.theme_library)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self.table)

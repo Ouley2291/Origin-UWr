@@ -3,8 +3,6 @@ from pathlib import Path
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from .plot_themes import PLOT_THEMES
-
 IMAGE_FILTERS = {
     "PNG image (*.png)": ".png",
     "PDF document (*.pdf)": ".pdf",
@@ -13,9 +11,14 @@ IMAGE_FILTERS = {
 
 
 class PlotToolbar(NavigationToolbar2QT):
+    def __init__(self, canvas, parent, theme_library):
+        super().__init__(canvas, parent)
+        self.theme_library = theme_library
+
+
     def save_figure(self, *args):
-        theme_name = self.ask_theme()
-        if theme_name is None:
+        theme = self.ask_theme()
+        if theme is None:
             return
 
         path, selected_filter = QFileDialog.getSaveFileName(
@@ -27,7 +30,7 @@ class PlotToolbar(NavigationToolbar2QT):
             path += IMAGE_FILTERS.get(selected_filter, ".png")
 
         try:
-            self.canvas.export(path, theme_name)
+            self.canvas.export(path, theme)
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Save plot", f"Could not save plot:\n{error}")
 
@@ -38,14 +41,14 @@ class PlotToolbar(NavigationToolbar2QT):
         dialog.setText("Which theme should the saved plot use?")
 
         buttons = {
-            dialog.addButton(name, QMessageBox.ButtonRole.AcceptRole): name
-            for name in PLOT_THEMES
+            dialog.addButton(name, QMessageBox.ButtonRole.AcceptRole): theme
+            for name, theme in self.theme_library.themes().items()
         }
         dialog.addButton(QMessageBox.StandardButton.Cancel)
 
         current = self.canvas.plot_theme.name
-        for button, name in buttons.items():
-            if name == current:
+        for button, theme in buttons.items():
+            if theme.name == current:
                 dialog.setDefaultButton(button)
 
         dialog.exec()

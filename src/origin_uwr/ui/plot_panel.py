@@ -6,11 +6,11 @@ from .plot_toolbar import PlotToolbar
 
 
 class PlotPanel(QWidget):
-    def __init__(self, parent=None):
+    def __init__(self, theme_library, parent=None):
         super().__init__(parent)
 
         self.canvas = PlotCanvas(self)
-        self.toolbar = PlotToolbar(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self, theme_library)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -28,8 +28,8 @@ class PlotPanel(QWidget):
         self.canvas.add_curve(x_smooth, result.evaluate(x_smooth), result.model.name)
 
 
-    def set_plot_theme(self, name):
-        self.canvas.set_plot_theme(name)
+    def set_plot_theme(self, theme):
+        self.canvas.set_plot_theme(theme)
 
 
     def clear_plot(self):
