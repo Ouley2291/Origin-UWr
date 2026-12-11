@@ -1,9 +1,0 @@
-README.md
-pyproject.toml
-src/origin_uwr/__init__.py
-src/origin_uwr/__main__.py
-src/origin_uwr.egg-info/PKG-INFO
-src/origin_uwr.egg-info/SOURCES.txt
-src/origin_uwr.egg-info/dependency_links.txt
-src/origin_uwr.egg-info/requires.txt
-src/origin_uwr.egg-info/top_level.txt
