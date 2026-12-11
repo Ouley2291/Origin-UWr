@@ -1,46 +1,10 @@
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QFileDialog, QMainWindow, QMenuBar
-
-
-class MainWindow(QMainWindow):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle("Origin UWr")
-        self.resize(1000, 700)
-
-        self.create_menu_bar()
-        self.connect_menu_signals()
-
-        self.statusBar().showMessage("Ready")
-
-
-    def create_menu_bar(self):
-        self.menu_bar = MenuBar(self)
-        self.setMenuBar(self.menu_bar)
-
-
-    def connect_menu_signals(self):
-        self.menu_bar.open_requested.connect(self.open_file)
-        self.menu_bar.quit_requested.connect(self.close)
-
-
-    def open_file(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self, 
-            "Open data", 
-            "", 
-            "CSV files (*.csv);;All files (*)"
-        )
-
-        if not path:
-            self.statusBar().showMessage("Cancelled")
-            return
-        
-        self.statusBar().showMessage(f"Selected: {path}")
+from PySide6.QtWidgets import QMenuBar
 
 
 class MenuBar(QMenuBar):
+    new_requested = Signal()
     open_requested = Signal()
     quit_requested = Signal()
 
@@ -53,6 +17,10 @@ class MenuBar(QMenuBar):
 
 
     def create_actions(self):
+        self.new_action = QAction("&New", self)
+        self.new_action.setShortcut(QKeySequence.StandardKey.New)
+        self.new_action.setStatusTip("Start with an empty table")
+
         self.open_action = QAction("&Open…", self)
         self.open_action.setShortcut(QKeySequence.StandardKey.Open)
         self.open_action.setStatusTip("Load data from a CSV file")
@@ -64,11 +32,13 @@ class MenuBar(QMenuBar):
 
     def create_menus(self):
         self.file_menu = self.addMenu("&File")
+        self.file_menu.addAction(self.new_action)
         self.file_menu.addAction(self.open_action)
         self.file_menu.addSeparator()
         self.file_menu.addAction(self.quit_action)
 
 
     def connect_actions(self):
+        self.new_action.triggered.connect(self.new_requested)
         self.open_action.triggered.connect(self.open_requested)
         self.quit_action.triggered.connect(self.quit_requested)
