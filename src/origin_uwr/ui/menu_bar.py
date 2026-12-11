@@ -6,6 +6,8 @@ from PySide6.QtWidgets import QMenuBar
 class MenuBar(QMenuBar):
     new_requested = Signal()
     open_requested = Signal()
+    save_requested = Signal()
+    save_as_requested = Signal()
     quit_requested = Signal()
 
     def __init__(self, parent=None):
@@ -25,6 +27,14 @@ class MenuBar(QMenuBar):
         self.open_action.setShortcut(QKeySequence.StandardKey.Open)
         self.open_action.setStatusTip("Load data from a CSV file")
 
+        self.save_action = QAction("&Save", self)
+        self.save_action.setShortcut(QKeySequence.StandardKey.Save)
+        self.save_action.setStatusTip("Save the table to the current CSV file")
+
+        self.save_as_action = QAction("Save &As…", self)
+        self.save_as_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
+        self.save_as_action.setStatusTip("Save the table to a new CSV file")
+
         self.quit_action = QAction("&Quit", self)
         self.quit_action.setShortcut(QKeySequence("Ctrl+Q"))
         self.quit_action.setStatusTip("Close the application")
@@ -34,6 +44,8 @@ class MenuBar(QMenuBar):
         self.file_menu = self.addMenu("&File")
         self.file_menu.addAction(self.new_action)
         self.file_menu.addAction(self.open_action)
+        self.file_menu.addAction(self.save_action)
+        self.file_menu.addAction(self.save_as_action)
         self.file_menu.addSeparator()
         self.file_menu.addAction(self.quit_action)
 
@@ -41,4 +53,6 @@ class MenuBar(QMenuBar):
     def connect_actions(self):
         self.new_action.triggered.connect(self.new_requested)
         self.open_action.triggered.connect(self.open_requested)
+        self.save_action.triggered.connect(self.save_requested)
+        self.save_as_action.triggered.connect(self.save_as_requested)
         self.quit_action.triggered.connect(self.quit_requested)

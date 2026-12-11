@@ -44,3 +44,34 @@ def test_xy_data_raises_when_no_numbers():
     dataset = Dataset(header=["a", "b"], rows=[["x", "y"]])
     with pytest.raises(ValueError):
         dataset.xy_data(0, 1)
+
+
+def test_trimmed_removes_empty_rows_and_columns():
+    dataset = Dataset(
+        header=["x", "y", "C", "D"],
+        rows=[["1", "2", "", ""], ["3", "", "", ""], ["", "", "", ""]],
+    )
+
+    trimmed = dataset.trimmed()
+
+    assert trimmed.header == ["x", "y"]
+    assert trimmed.rows == [["1", "2"], ["3", ""]]
+
+
+def test_trimmed_keeps_named_empty_column():
+    dataset = Dataset(header=["x", "notes"], rows=[["1", ""]])
+
+    assert dataset.trimmed().header == ["x", "notes"]
+
+
+def test_column_title_ignores_letter_names():
+    dataset = Dataset(header=["time", "B", ""], rows=[["1", "2", "3"]])
+
+    assert [dataset.column_title(i) for i in range(3)] == ["time", "", ""]
+    assert dataset.column_names() == ["time", "B", "C"]
+
+
+def test_trimmed_saves_unnamed_columns_with_empty_header():
+    dataset = Dataset(header=["x", "", ""], rows=[["1", "", "5"]])
+
+    assert dataset.trimmed().header == ["x", "", ""]

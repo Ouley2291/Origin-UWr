@@ -1,24 +1,29 @@
 import csv
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFileDialog, QMainWindow, QMessageBox, QSplitter
 
-from ..core import MODELS, fit, read_csv
+from ..core import MODELS, fit, read_csv, write_csv
 from .data_table import DataTable
 from .menu_bar import MenuBar
 from .plot_panel import PlotPanel
+
+CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Origin UWr")
         self.resize(1200, 700)
+        self.current_path = None
+        self.current_delimiter = ","
 
         self.create_menu_bar()
         self.create_central_widget()
         self.connect_signals()
         self.refresh_columns()
+        self.mark_saved()
 
         self.statusBar().showMessage("Ready")
 
@@ -42,7 +47,10 @@ class MainWindow(QMainWindow):
     def connect_signals(self):
         self.menu_bar.new_requested.connect(self.new_table)
         self.menu_bar.open_requested.connect(self.open_file)
+        self.menu_bar.save_requested.connect(self.save_file)
+        self.menu_bar.save_as_requested.connect(self.save_file_as)
         self.menu_bar.quit_requested.connect(self.close)
+        self.table.itemChanged.connect(self.mark_modified)
         self.plot_panel.plot_requested.connect(self.plot_columns)
         self.plot_panel.fit_requested.connect(self.fit_columns)
 
@@ -51,20 +59,63 @@ class MainWindow(QMainWindow):
         self.plot_panel.set_columns(self.table.column_names())
 
 
+    def update_title(self):
+        name = Path(self.current_path).name if self.current_path else "Untitled"
+        self.setWindowTitle(f"{name}[*] - Origin UWr")
+
+
+    def mark_modified(self):
+        self.setWindowModified(True)
+
+
+    def mark_saved(self):
+        self.setWindowModified(False)
+        self.update_title()
+
+
+    def confirm_discard_changes(self):
+        if not self.isWindowModified():
+            return True
+
+        answer = QMessageBox.question(
+            self,
+            "Unsaved changes",
+            "The table has unsaved changes. Do you want to save them?",
+            QMessageBox.StandardButton.Save
+            | QMessageBox.StandardButton.Discard
+            | QMessageBox.StandardButton.Cancel,
+        )
+
+        if answer == QMessageBox.StandardButton.Save:
+            return self.save_file()
+        return answer == QMessageBox.StandardButton.Discard
+
+
+    def closeEvent(self, event):
+        if self.confirm_discard_changes():
+            event.accept()
+        else:
+            event.ignore()
+
+
     def new_table(self):
+        if not self.confirm_discard_changes():
+            return
+
         self.table.reset_table()
+        self.current_path = None
+        self.current_delimiter = ","
         self.refresh_columns()
         self.plot_panel.clear_plot()
+        self.mark_saved()
         self.statusBar().showMessage("New table")
 
 
     def open_file(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open data",
-            "",
-            "CSV files (*.csv);;All files (*)"
-        )
+        if not self.confirm_discard_changes():
+            return
+
+        path, _ = QFileDialog.getOpenFileName(self, "Open data", "", CSV_FILTER)
 
         if not path:
             self.statusBar().showMessage("Cancelled")
@@ -78,9 +129,48 @@ class MainWindow(QMainWindow):
             return
 
         self.table.show_dataset(dataset)
+        self.current_path = path
+        self.current_delimiter = dataset.delimiter
         self.refresh_columns()
         self.plot_panel.clear_plot()
+        self.mark_saved()
         self.statusBar().showMessage(f"Loaded {dataset.row_count} rows from {path}")
+
+
+    def save_file(self):
+        if self.current_path is None:
+            return self.save_file_as()
+        return self.write_to(self.current_path)
+
+
+    def save_file_as(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Save data", self.current_path or "data.csv", CSV_FILTER
+        )
+
+        if not path:
+            self.statusBar().showMessage("Cancelled")
+            return False
+
+        if not Path(path).suffix:
+            path += ".csv"
+        return self.write_to(path)
+
+
+    def write_to(self, path):
+        dataset = self.table.to_dataset(self.current_delimiter).trimmed()
+
+        try:
+            write_csv(path, dataset)
+        except OSError as error:
+            QMessageBox.warning(self, "Save data", f"Could not save file:\n{error}")
+            self.statusBar().showMessage("Saving failed")
+            return False
+
+        self.current_path = path
+        self.mark_saved()
+        self.statusBar().showMessage(f"Saved {dataset.row_count} rows to {path}")
+        return True
 
 
     def plot_columns(self, x_index, y_index):

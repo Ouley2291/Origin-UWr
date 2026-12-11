@@ -1,36 +1,60 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QAbstractItemView, QTableWidget, QTableWidgetItem
 
+DEFAULT_ROWS = 100
+DEFAULT_COLUMNS = 52
+
 from ..core import Dataset, column_letter
 
 
 class DataTable(QTableWidget):
-    def __init__(self, rows=100, columns=10, parent=None):
+    def __init__(self, rows=DEFAULT_ROWS, columns=DEFAULT_COLUMNS, parent=None):
         super().__init__(parent)
         self.default_rows = rows
         self.default_columns = columns
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.reset_table()
 
 
     def reset_table(self):
-        self.clear()
-        self.setRowCount(self.default_rows)
-        self.setColumnCount(self.default_columns)
-        self.set_default_headers()
-
-
-    def set_default_headers(self):
-        labels = [column_letter(i) for i in range(self.columnCount())]
-        self.setHorizontalHeaderLabels(labels)
+        self.show_dataset(Dataset())
 
 
     def show_dataset(self, dataset):
         self.clear()
-        self.setRowCount(dataset.row_count)
-        self.setColumnCount(dataset.column_count)
-        self.setHorizontalHeaderLabels(dataset.column_names())
+        self.setRowCount(max(self.default_rows, dataset.row_count))
+        self.setColumnCount(max(self.default_columns, dataset.column_count))
+        self.column_titles = [
+            dataset.column_title(i) for i in range(dataset.column_count)
+        ]
+        self.update_headers()
         self.fill_cells(dataset.rows)
+        self.fit_column_widths()
+
+
+    def fit_column_widths(self):
         self.resizeColumnsToContents()
+        minimum = self.horizontalHeader().defaultSectionSize()
+        for column in range(self.columnCount()):
+            if self.columnWidth(column) < minimum:
+                self.setColumnWidth(column, minimum)
+
+
+    def update_headers(self):
+        labels = [self.header_label(i) for i in range(self.columnCount())]
+        self.setHorizontalHeaderLabels(labels)
+
+
+    def header_label(self, index):
+        title = self.column_title(index)
+        letter = column_letter(index)
+        return f"{letter}\n{title}" if title else letter
+
+
+    def column_title(self, index):
+        if index < len(self.column_titles):
+            return self.column_titles[index]
+        return ""
 
 
     def fill_cells(self, rows):
@@ -41,16 +65,17 @@ class DataTable(QTableWidget):
 
     def column_names(self):
         return [
-            self.horizontalHeaderItem(i).text() for i in range(self.columnCount())
+            self.column_title(i) or column_letter(i) for i in range(self.columnCount())
         ]
 
 
-    def to_dataset(self):
+    def to_dataset(self, delimiter=","):
         rows = [
             [self.cell_text(row, column) for column in range(self.columnCount())]
             for row in range(self.rowCount())
         ]
-        return Dataset(header=self.column_names(), rows=rows)
+        titles = [self.column_title(i) for i in range(self.columnCount())]
+        return Dataset(header=titles, rows=rows, delimiter=delimiter)
 
 
     def cell_text(self, row, column):

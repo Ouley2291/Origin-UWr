@@ -25,6 +25,7 @@ def parse_number(text):
 class Dataset:
     header: list[str] = field(default_factory=list)
     rows: list[list[str]] = field(default_factory=list)
+    delimiter: str = ","
 
 
     @property
@@ -37,6 +38,12 @@ class Dataset:
         return max([len(self.header), *(len(row) for row in self.rows)])
 
 
+    def column_title(self, index):
+        if index < len(self.header) and self.header[index] != column_letter(index):
+            return self.header[index]
+        return ""
+
+
     def column_name(self, index):
         if index < len(self.header) and self.header[index]:
             return self.header[index]
@@ -45,6 +52,28 @@ class Dataset:
 
     def column_names(self):
         return [self.column_name(i) for i in range(self.column_count)]
+
+
+    def trimmed(self):
+        rows = [list(row) for row in self.rows]
+        while rows and not any(cell.strip() for cell in rows[-1]):
+            rows.pop()
+
+        column_count = self.column_count
+        while column_count > 0 and self.is_empty_column(column_count - 1, rows):
+            column_count -= 1
+
+        return Dataset(
+            header=[self.column_title(i) for i in range(column_count)],
+            rows=[row[:column_count] for row in rows],
+            delimiter=self.delimiter,
+        )
+
+
+    def is_empty_column(self, index, rows):
+        has_custom_name = self.column_name(index) != column_letter(index)
+        has_values = any(index < len(row) and row[index].strip() for row in rows)
+        return not has_custom_name and not has_values
 
 
     def column(self, index):
