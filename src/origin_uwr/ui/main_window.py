@@ -29,6 +29,7 @@ class MainWindow(QMainWindow):
 
         self.create_menu_bar()
         self.create_central_widget()
+        self.menu_bar.add_edit_menu(self.table.actions())
         self.connect_signals()
         self.refresh_columns()
         self.mark_saved()
@@ -71,7 +72,8 @@ class MainWindow(QMainWindow):
         self.menu_bar.save_requested.connect(self.save_file)
         self.menu_bar.save_as_requested.connect(self.save_file_as)
         self.menu_bar.quit_requested.connect(self.close)
-        self.table.itemChanged.connect(self.mark_modified)
+        self.table.undo_stack.cleanChanged.connect(self.on_clean_changed)
+        self.table.columns_changed.connect(self.refresh_columns)
         self.control_panel.plot_requested.connect(self.plot_columns)
         self.control_panel.fit_requested.connect(self.fit_columns)
 
@@ -90,11 +92,12 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{name}[*] - Origin UWr")
 
 
-    def mark_modified(self):
-        self.setWindowModified(True)
+    def on_clean_changed(self, clean):
+        self.setWindowModified(not clean)
 
 
     def mark_saved(self):
+        self.table.undo_stack.setClean()
         self.setWindowModified(False)
         self.update_title()
 

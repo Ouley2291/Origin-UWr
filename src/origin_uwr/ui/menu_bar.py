@@ -50,6 +50,11 @@ class MenuBar(QMenuBar):
         self.file_menu.addAction(self.quit_action)
 
 
+    def add_edit_menu(self, actions):
+        self.edit_menu = self.addMenu("&Edit")
+        self.edit_menu.addActions(actions)
+
+
     def connect_actions(self):
         self.new_action.triggered.connect(self.new_requested)
         self.open_action.triggered.connect(self.open_requested)

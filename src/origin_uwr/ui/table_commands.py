@@ -1,0 +1,26 @@
+from PySide6.QtGui import QUndoCommand
+
+
+class CellChangeCommand(QUndoCommand):
+    def __init__(self, table, changes, text, size_before=None, size_after=None):
+        super().__init__(text)
+        self.table = table
+        self.changes = changes
+        self.size_before = size_before
+        self.size_after = size_after
+
+
+    def redo(self):
+        if self.size_after:
+            self.table.resize_grid(*self.size_after)
+        self.table.write_cells(
+            [(row, column, new) for row, column, _, new in self.changes]
+        )
+
+
+    def undo(self):
+        self.table.write_cells(
+            [(row, column, old) for row, column, old, _ in self.changes]
+        )
+        if self.size_before:
+            self.table.resize_grid(*self.size_before)
