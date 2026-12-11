@@ -1,8 +1,8 @@
 import numpy as np
-from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .plot_canvas import PlotCanvas
+from .plot_toolbar import PlotToolbar
 
 
 class PlotPanel(QWidget):
@@ -10,7 +10,7 @@ class PlotPanel(QWidget):
         super().__init__(parent)
 
         self.canvas = PlotCanvas(self)
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
+        self.toolbar = PlotToolbar(self.canvas, self)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -26,6 +26,10 @@ class PlotPanel(QWidget):
         self.show_plot(data, style)
         x_smooth = np.linspace(data.x.min(), data.x.max(), 500)
         self.canvas.add_curve(x_smooth, result.evaluate(x_smooth), result.model.name)
+
+
+    def set_plot_theme(self, name):
+        self.canvas.set_plot_theme(name)
 
 
     def clear_plot(self):

@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import matplotlib
 from matplotlib import font_manager
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 
@@ -12,7 +11,6 @@ TEAL = "#2EC4B6"
 
 UI_FONTS = ["Alata", "Segoe UI Variable Text", "Noto Sans", "Segoe UI"]
 MONO_FONTS = ["Cascadia Mono", "JetBrains Mono", "Consolas", "DejaVu Sans Mono"]
-PLOT_FONTS = ["Alata", "Segoe UI", "Noto Sans", "DejaVu Sans"]
 FONT_SIZE = 10
 
 
@@ -40,9 +38,6 @@ BUTTON_HOVER = mix(ACCENT, BACKGROUND, 0.20)
 BUTTON_PRESSED = mix(ACCENT, BACKGROUND, 0.50)
 BUTTON_TEXT = TEXT
 
-DATA_COLOR = TEXT
-FIT_COLOR = ACCENT
-GRID_COLOR = mix(SURFACE, TEXT, 0.10)
 
 
 def apply_theme(app):
@@ -51,7 +46,6 @@ def apply_theme(app):
     app.setFont(ui_font())
     app.setPalette(create_palette())
     app.setStyleSheet(font_style_sheet() + STYLE_SHEET)
-    configure_matplotlib()
 
 
 def load_bundled_fonts():
@@ -115,30 +109,6 @@ def create_palette():
     for role, color in roles.items():
         palette.setColor(role, QColor(color))
     return palette
-
-
-def configure_matplotlib():
-    matplotlib.rcParams.update({
-        "font.family": "sans-serif",
-        "font.sans-serif": PLOT_FONTS,
-        "font.size": FONT_SIZE,
-        "text.color": TEXT,
-        "figure.facecolor": BACKGROUND,
-        "axes.facecolor": SURFACE,
-        "axes.edgecolor": BORDER,
-        "axes.labelcolor": TEXT,
-        "axes.titlecolor": TEXT,
-        "axes.titleweight": "normal",
-        "axes.titlesize": "large",
-        "xtick.color": BORDER,
-        "ytick.color": BORDER,
-        "xtick.labelcolor": MUTED_TEXT,
-        "ytick.labelcolor": MUTED_TEXT,
-        "legend.frameon": False,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "savefig.facecolor": BACKGROUND,
-    })
 
 
 STYLE_SHEET = f"""

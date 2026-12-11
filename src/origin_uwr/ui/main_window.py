@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         self.table.columns_changed.connect(self.refresh_columns)
         self.control_panel.plot_requested.connect(self.plot_columns)
         self.control_panel.fit_requested.connect(self.fit_columns)
+        self.control_panel.plot_theme_changed.connect(self.plot_panel.set_plot_theme)
 
 
     def refresh_columns(self):

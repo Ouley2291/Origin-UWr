@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 from ..core import Uncertainty
 from .fit_panel import FitPanel
 from .plot_canvas import PLOT_STYLES
+from .plot_themes import DEFAULT_PLOT_THEME, PLOT_THEMES
 from .uncertainty_input import UncertaintyInput
 
 
@@ -28,6 +29,7 @@ class PlotSettings:
 class ControlPanel(QWidget):
     plot_requested = Signal(object)
     fit_requested = Signal(object, str)
+    plot_theme_changed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -46,6 +48,13 @@ class ControlPanel(QWidget):
 
         self.style_combo = QComboBox()
         self.style_combo.addItems(PLOT_STYLES.keys())
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItems(PLOT_THEMES.keys())
+        self.theme_combo.setCurrentText(DEFAULT_PLOT_THEME)
+        self.theme_combo.setToolTip(
+            "App: plot matches the application colors\n"
+            "White (report): black on white, ready for printing"
+        )
         self.plot_button = QPushButton("Plot")
         self.plot_button.setMinimumHeight(32)
 
@@ -80,12 +89,14 @@ class ControlPanel(QWidget):
         group = QGroupBox("3. Plot")
         form = QFormLayout(group)
         form.addRow("Style:", self.style_combo)
+        form.addRow("Theme:", self.theme_combo)
         form.addRow(self.plot_button)
         return group
 
 
     def connect_signals(self):
         self.plot_button.clicked.connect(self.on_plot_clicked)
+        self.theme_combo.currentTextChanged.connect(self.plot_theme_changed)
         self.fit_panel.fit_requested.connect(self.on_fit_requested)
 
 
