@@ -99,12 +99,23 @@ def data_code(data, style):
 
 
 def labels_code(data):
-    title = f"{data.y_label} vs {data.x_label}"
-    return (
-        f"ax.set_xlabel({data.x_label!r})\n"
-        f"ax.set_ylabel({data.y_label!r})\n"
-        f"ax.set_title({title!r})\n"
+    return "".join(f"{line}\n" for line in label_lines(data.x_label, data.y_label))
+
+
+def label_lines(x_label, y_label):
+    title = f"{y_label} vs {x_label}"
+    return [
+        f"ax.set_xlabel({x_label!r})",
+        f"ax.set_ylabel({y_label!r})",
+        f"ax.set_title({title!r})",
+    ]
+
+
+def rename_labels(code, old_labels, new_labels):
+    renamed = dict(
+        zip(label_lines(*old_labels), label_lines(*new_labels), strict=True)
     )
+    return "\n".join(renamed.get(line, line) for line in code.split("\n"))
 
 
 def fit_code(result):

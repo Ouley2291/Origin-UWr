@@ -33,13 +33,14 @@ class ScriptSession:
         self.window = window
         self.table = window.table
         self.variables = ScriptVariables(
-            **LIBRARIES, plot=self.plot, fit=self.fit, formula=self.formula
+            **LIBRARIES, plot=self.plot, fit=self.fit, formula=self.formula, rename=self.rename
         )
         self.saved = {}
         self.has_changes = False
         self.body = ""
         self.changed_names = set()
         self.plots = []
+        self.renamed = []
 
 
     @property
@@ -52,6 +53,7 @@ class ScriptSession:
                 values = align_columns(self.table.numeric_columns([name]))[name]
                 shown = np.array2string(values, threshold=PREVIEW_LENGTH)
                 lines.append(f"[table] {name} = {shown}")
+        lines += [f"[name] {text}" for text in self.renamed]
         return lines + [f"[plot] {title}" for title in self.plots]
 
 
@@ -178,6 +180,13 @@ class ScriptSession:
             self.table.enter_formula(target, normalize_formula(text))
         self.changed_names.add(str(target))
         self.load_columns([name])
+
+
+    def rename(self, column, name):
+        index = self.find_column(column)
+        self.start_changes()
+        self.table.rename_column(index, str(name))
+        self.renamed.append(f"{column_letter(index)}: {self.table.column_name(index)}")
 
 
     def plot(self, x, y, style="Scatter", x_error=None, y_error=None, title=None):

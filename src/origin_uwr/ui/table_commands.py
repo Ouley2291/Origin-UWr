@@ -39,3 +39,20 @@ class CellChangeCommand(QUndoCommand):
         )
         if self.size_before:
             self.table.resize_grid(*self.size_before)
+
+
+class RenameColumnCommand(QUndoCommand):
+    def __init__(self, table, column, old_title, new_title):
+        super().__init__("Rename column")
+        self.table = table
+        self.column = column
+        self.old_title = old_title
+        self.new_title = new_title
+
+
+    def redo(self):
+        self.table.set_column_title(self.column, self.new_title)
+
+
+    def undo(self):
+        self.table.set_column_title(self.column, self.old_title)

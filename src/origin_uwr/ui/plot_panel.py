@@ -74,6 +74,18 @@ class PlotPanel(QWidget):
         self.code_dialog.activateWindow()
 
 
+    def rename_column(self, column, old_name, names):
+        if self.settings is None:
+            return
+        axes = (self.settings.x_column, self.settings.y_column)
+        if column in axes:
+            new_labels = [names[axis] for axis in axes]
+            old_labels = [
+                old_name if axis == column else names[axis] for axis in axes
+            ]
+            self.canvas.rename_labels(old_labels, new_labels)
+
+
     def show_title(self, title):
         if self.code_dialog is not None:
             self.code_dialog.setWindowTitle(f"{title} - code")

@@ -62,6 +62,10 @@ class UncertaintyInput(QWidget):
             self.column_combo.setCurrentIndex(selected)
 
 
+    def rename_column(self, column, name):
+        self.column_combo.setItemText(column, name)
+
+
     def set_uncertainty(self, uncertainty):
         if uncertainty is None:
             self.mode_combo.setCurrentIndex(NONE)

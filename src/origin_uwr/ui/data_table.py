@@ -7,8 +7,6 @@ from PySide6.QtGui import QAction, QColor, QKeySequence, QPen, QUndoStack
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
-    QInputDialog,
-    QLineEdit,
     QMessageBox,
     QStyle,
     QStyledItemDelegate,
@@ -40,7 +38,8 @@ from ..core import (
     to_clipboard_text,
     with_inputs,
 )
-from .table_commands import CellChangeCommand
+from .column_dialog import ColumnDialog
+from .table_commands import CellChangeCommand, RenameColumnCommand
 from .theme import ACCENT, RANGE_SELECTION
 
 DEFAULT_ROWS = 100
@@ -49,10 +48,6 @@ CURRENT_CELL_BORDER = 2
 MAX_HEADER_FORMULA = 20
 MAX_ROWS = 1_000_000
 ERROR_TEXT = "#ERROR"
-FORMULA_HELP = (
-    "Use column letters and libraries, for example: A * B or np.sqrt(A)\n"
-    "Leave it empty to remove the formula and keep the values."
-)
 
 
 class CellDelegate(QStyledItemDelegate):
@@ -110,6 +105,7 @@ class DataTable(QTableWidget):
     columns_changed = Signal()
     data_changed = Signal()
     table_replaced = Signal()
+    column_renamed = Signal(int, str, str)
 
     def __init__(self, rows=DEFAULT_ROWS, columns=DEFAULT_COLUMNS, parent=None):
         super().__init__(parent)
@@ -119,7 +115,7 @@ class DataTable(QTableWidget):
         self.setItemDelegate(CellDelegate(self))
         self.undo_stack = QUndoStack(self)
         self.formulas = {}
-        self.horizontalHeader().sectionDoubleClicked.connect(self.edit_formula)
+        self.horizontalHeader().sectionDoubleClicked.connect(self.edit_column)
         self.create_actions()
         self.reset_table()
 
@@ -148,9 +144,9 @@ class DataTable(QTableWidget):
         self.delete_action = self.add_table_action(
             "&Delete", QKeySequence.StandardKey.Delete, self.delete_selection
         )
-        self.formula_action = QAction("Column &formula…", self)
-        self.formula_action.triggered.connect(self.edit_current_formula)
-        self.addAction(self.formula_action)
+        self.column_action = QAction("Column &name and formula…", self)
+        self.column_action.triggered.connect(self.edit_current_column)
+        self.addAction(self.column_action)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
 
 
@@ -240,9 +236,11 @@ class DataTable(QTableWidget):
 
 
     def column_names(self):
-        return [
-            self.column_title(i) or column_letter(i) for i in range(self.columnCount())
-        ]
+        return [self.column_name(i) for i in range(self.columnCount())]
+
+
+    def column_name(self, index):
+        return self.column_title(index) or column_letter(index)
 
 
     def to_dataset(self, delimiter=","):
@@ -431,29 +429,47 @@ class DataTable(QTableWidget):
             self.set_cell_text(changed_row, column, text)
 
 
-    def edit_current_formula(self):
+    def edit_current_column(self):
         if self.currentColumn() >= 0:
-            self.edit_formula(self.currentColumn())
+            self.edit_column(self.currentColumn())
 
 
-    def edit_formula(self, column):
+    def edit_column(self, column):
+        self.create_column_dialog(column).exec()
+
+
+    def create_column_dialog(self, column):
         name = column_letter(column)
-        text = self.formulas.get(name, "")
-        while True:
-            text, accepted = QInputDialog.getText(
-                self,
-                "Column formula",
-                f"{FORMULA_HELP}\n\n{name} =",
-                QLineEdit.EchoMode.Normal,
-                text,
-            )
-            if not accepted:
-                return
-            try:
-                self.set_formula(name, text)
-                return
-            except FormulaError as error:
-                QMessageBox.warning(self, "Column formula", str(error))
+        title = self.column_title(column)
+        formula = self.formulas.get(name, "")
+
+        def save(new_title, new_formula):
+            if new_formula.strip() != formula:
+                self.set_formula(name, new_formula)
+            self.rename_column(column, new_title)
+
+        return ColumnDialog(name, title, formula, save, self)
+
+
+    def rename_column(self, column, title):
+        title = " ".join(title.split())
+        if title == column_letter(column):
+            title = ""
+        old_title = self.column_title(column)
+        if title != old_title:
+            self.undo_stack.push(RenameColumnCommand(self, column, old_title, title))
+
+
+    def set_column_title(self, column, title):
+        old_name = self.column_name(column)
+        missing = column + 1 - len(self.column_titles)
+        self.column_titles += [""] * missing
+        self.column_titles[column] = title
+
+        self.update_headers()
+        width = self.horizontalHeader().sectionSizeHint(column)
+        self.setColumnWidth(column, max(self.columnWidth(column), width))
+        self.column_renamed.emit(column, old_name, self.column_name(column))
 
 
     def set_formula(self, name, text):

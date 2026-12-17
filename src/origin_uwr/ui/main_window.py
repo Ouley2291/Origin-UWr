@@ -121,6 +121,7 @@ class MainWindow(QMainWindow):
         self.control_panel.plot_requested.connect(self.plot_columns)
         self.control_panel.fit_requested.connect(self.fit_columns)
         self.control_panel.plot_theme_changed.connect(self.plot_tabs.set_plot_theme)
+        self.table.column_renamed.connect(self.on_column_renamed)
         self.table.data_changed.connect(self.plot_tabs.refresh_columns)
         self.plot_tabs.columns_edited.connect(self.table.write_columns)
         self.plot_tabs.columns_changed.connect(self.update_fit_state)
@@ -140,6 +141,13 @@ class MainWindow(QMainWindow):
 
     def refresh_columns(self):
         self.control_panel.set_columns(self.table.column_names())
+
+
+    def on_column_renamed(self, column, old_name, new_name):
+        self.control_panel.rename_column(column, new_name)
+        names = self.table.column_names()
+        for panel in self.plot_tabs.panels():
+            panel.rename_column(column, old_name, names)
 
 
     def show_plot_controls(self, panel):

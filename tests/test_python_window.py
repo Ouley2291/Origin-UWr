@@ -328,3 +328,12 @@ def test_formula_below_plot_line_is_live(window):
     assert status(window) == "Done"
     assert window.table.formulas == {"C": "A * B"}
     assert tabs(window) == ["B vs A", "C vs A"]
+
+
+def test_script_renames_columns(window):
+    run(window, "x = 1\nC = A * B\nrename(C, 'P [W]')\nplot(A, C)")
+    assert status(window) == "Done"
+    assert "[name] C: P [W]" in window.python_window.output.toPlainText()
+    assert window.plot_tabs.current_panel().canvas.axes.get_ylabel() == "P [W]"
+    window.table.undo_stack.undo()
+    assert window.table.column_names()[2] == "C"

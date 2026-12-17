@@ -186,6 +186,13 @@ class ControlPanel(QWidget):
         self.y_error_input.set_columns(names)
 
 
+    def rename_column(self, column, name):
+        self.x_combo.setItemText(column, name)
+        self.y_combo.setItemText(column, name)
+        self.x_error_input.rename_column(column, name)
+        self.y_error_input.rename_column(column, name)
+
+
     def show_fit_result(self, result):
         self.fit_panel.show_result(result)
 

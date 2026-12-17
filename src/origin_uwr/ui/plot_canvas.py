@@ -15,6 +15,7 @@ from ..core import (
     columns_code,
     formula_inputs,
     generate_plot_code,
+    rename_labels,
     run_plot_code,
     same_columns,
     sort_names,
@@ -36,6 +37,7 @@ class PlotCanvas(FigureCanvasQTAgg):
     plot_replaced = Signal()
     columns_changed = Signal()
     code_changed = Signal()
+    labels_changed = Signal(object, object)
     columns_edited = Signal(object, object)
 
     def __init__(self, parent=None, column_source=None):
@@ -95,6 +97,15 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.body = self.generated_body
         self.render()
         self.plot_replaced.emit()
+
+
+    def rename_labels(self, old_labels, new_labels):
+        self.generated_body = rename_labels(
+            self.generated_body, old_labels, new_labels
+        )
+        self.body = rename_labels(self.body, old_labels, new_labels)
+        self.render()
+        self.labels_changed.emit(old_labels, new_labels)
 
 
     def restore(self, state, theme):

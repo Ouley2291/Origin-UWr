@@ -1,7 +1,6 @@
 import numpy as np
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from origin_uwr.core import Dataset, column_index, column_letter
 from origin_uwr.ui import MainWindow
@@ -289,14 +288,59 @@ def test_linking_another_column_does_not_outdate_fit(window):
     assert window.control_panel.fit_panel.outdated_label.isHidden()
 
 
-def test_formula_dialog_asks_again_after_error(window, monkeypatch):
-    answers = iter([("A *", True), ("A * 3", True)])
-    warnings = []
-    monkeypatch.setattr(QInputDialog, "getText", lambda *args: next(answers))
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
-    window.table.edit_formula(3)
-    assert len(warnings) == 1
+def test_column_dialog_sets_name_and_formula(window):
+    dialog = window.table.create_column_dialog(3)
+    dialog.name_edit.setText(" P  [W] ")
+    dialog.formula_edit.setText("A *")
+    dialog.accept()
+    assert "not a valid formula" in dialog.error_label.text()
+    assert dialog.result() == 0
+    assert header(window, 3) == "D"
+
+    dialog.formula_edit.setText("A * 3")
+    dialog.accept()
+    assert dialog.result() == 1
+    assert header(window, 3) == "D\nP [W]\n= A * 3"
     assert texts(window, 3) == ["3", "6", "9", ""]
+
+
+def test_renaming_updates_lists_plots_and_open_code(window):
+    controls = window.control_panel
+    controls.x_combo.setCurrentIndex(2)
+    editor = dialog(window).editor
+    editor.set_code(editor.toPlainText() + "# wip")
+
+    window.table.rename_column(0, "U [V]")
+    assert header(window, 0) == "A\nU [V]"
+    assert controls.x_combo.itemText(0) == "U [V]"
+    assert controls.x_combo.currentIndex() == 2
+    assert controls.y_error_input.column_combo.itemText(0) == "U [V]"
+    axes = panel(window).canvas.axes
+    assert axes.get_xlabel() == "U [V]"
+    assert axes.get_title() == "y vs U [V]"
+    assert "ax.set_xlabel('U [V]')" in editor.toPlainText()
+    assert editor.toPlainText().endswith("# wip")
+    assert not panel(window).canvas.has_custom_code
+
+    window.table.undo_stack.undo()
+    assert panel(window).canvas.axes.get_title() == "y vs x"
+    assert controls.x_combo.itemText(0) == "x"
+
+
+def test_renaming_keeps_own_plot_title(window):
+    run(window, "ax.set_title('y vs x')", "ax.set_title('Mine')")
+    window.table.rename_column(1, "I [mA]")
+    axes = panel(window).canvas.axes
+    assert axes.get_title() == "Mine"
+    assert axes.get_ylabel() == "I [mA]"
+
+
+def test_empty_name_goes_back_to_letter(window):
+    window.table.rename_column(0, "")
+    assert header(window, 0) == "A"
+    assert panel(window).canvas.axes.get_xlabel() == "A"
+    window.table.rename_column(40, "far")
+    assert window.table.column_names()[40] == "far"
 
 
 def test_new_table_forgets_formulas(window, monkeypatch):

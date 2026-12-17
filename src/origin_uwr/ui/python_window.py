@@ -30,7 +30,7 @@ SCRIPT_FILTER = "Python script (*.py);;All files (*)"
 HINT = (
     "The data of this project is at the top and follows the table. "
     "Write your code below it and click Run.\n"
-    "plot(A, B)   fit(A, B, 'Linear')   formula('C', 'A * B')   print()\n"
+    "plot(A, B)   fit(A, B, 'Linear')   formula('C', 'A * B')   rename(C, 'P [W]')   print()\n"
     "Ready to use: np, math, scipy, statistics, random. Others need import."
 )
 EXAMPLE = """\
