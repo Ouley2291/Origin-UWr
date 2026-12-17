@@ -1,3 +1,4 @@
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -12,6 +13,8 @@ NONE, FROM_COLUMN, CONSTANT = range(3)
 
 
 class UncertaintyInput(QWidget):
+    submitted = Signal()
+
     def __init__(self, axis, parent=None):
         super().__init__(parent)
         self.axis = axis
@@ -31,6 +34,7 @@ class UncertaintyInput(QWidget):
         )
 
         self.column_combo = QComboBox()
+        self.column_combo.setPlaceholderText("Choose a column")
         self.column_combo.setToolTip(f"Column with {self.axis} uncertainties")
 
         self.value_edit = QLineEdit()
@@ -52,14 +56,14 @@ class UncertaintyInput(QWidget):
 
     def connect_signals(self):
         self.mode_combo.currentIndexChanged.connect(self.stack.setCurrentIndex)
+        self.value_edit.returnPressed.connect(self.submitted)
 
 
     def set_columns(self, names):
         selected = self.column_combo.currentIndex()
         self.column_combo.clear()
         self.column_combo.addItems(names)
-        if 0 <= selected < len(names):
-            self.column_combo.setCurrentIndex(selected)
+        self.column_combo.setCurrentIndex(selected if selected < len(names) else -1)
 
 
     def rename_column(self, column, name):
@@ -81,6 +85,8 @@ class UncertaintyInput(QWidget):
     def uncertainty(self):
         mode = self.mode_combo.currentIndex()
         if mode == FROM_COLUMN:
+            if self.column_combo.currentIndex() < 0:
+                raise ValueError(f"Choose the column with {self.axis} uncertainties")
             return Uncertainty.from_column(self.column_combo.currentIndex())
         if mode == CONSTANT:
             return Uncertainty.constant(parse_number(self.value_edit.text()))

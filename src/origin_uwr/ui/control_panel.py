@@ -22,6 +22,7 @@ from .uncertainty_input import UncertaintyInput
 class ControlPanel(QWidget):
     plot_requested = Signal(object)
     add_requested = Signal(object)
+    uncertainties_requested = Signal(object)
     range_requested = Signal()
     fit_requested = Signal(object, bool)
     remove_fit_requested = Signal()
@@ -43,6 +44,12 @@ class ControlPanel(QWidget):
 
         self.x_error_input = UncertaintyInput("X")
         self.y_error_input = UncertaintyInput("Y")
+        self.uncertainty_button = QPushButton("Add uncertainties")
+        self.uncertainty_button.setMinimumHeight(32)
+        self.uncertainty_button.setToolTip(
+            "Use these uncertainties for the data chosen in step 1.\n"
+            "Choose None to remove them. An existing fit is calculated again."
+        )
 
         self.style_combo = QComboBox()
         self.style_combo.addItems(PLOT_STYLES.keys())
@@ -87,6 +94,7 @@ class ControlPanel(QWidget):
         form = QFormLayout(group)
         form.addRow("ΔX:", self.x_error_input)
         form.addRow("ΔY:", self.y_error_input)
+        form.addRow(self.uncertainty_button)
         return group
 
 
@@ -108,6 +116,9 @@ class ControlPanel(QWidget):
     def connect_signals(self):
         self.plot_button.clicked.connect(self.on_plot_clicked)
         self.add_button.clicked.connect(self.on_add_clicked)
+        self.uncertainty_button.clicked.connect(self.on_uncertainties_clicked)
+        self.x_error_input.submitted.connect(self.on_uncertainties_clicked)
+        self.y_error_input.submitted.connect(self.on_uncertainties_clicked)
         self.fit_panel.range_requested.connect(self.range_requested)
         self.theme_combo.currentTextChanged.connect(self.on_theme_selected)
         self.customize_button.clicked.connect(self.customize_theme)
@@ -142,11 +153,29 @@ class ControlPanel(QWidget):
 
 
     def on_plot_clicked(self):
-        self.plot_requested.emit(PlotSettings((self.series(),)))
+        series = self.read_series("Plot")
+        if series is not None:
+            self.plot_requested.emit(PlotSettings((series,)))
 
 
     def on_add_clicked(self):
-        self.add_requested.emit(self.series())
+        series = self.read_series("Add to plot")
+        if series is not None:
+            self.add_requested.emit(series)
+
+
+    def on_uncertainties_clicked(self):
+        series = self.read_series("Uncertainties")
+        if series is not None:
+            self.uncertainties_requested.emit(series)
+
+
+    def read_series(self, title):
+        try:
+            return self.series()
+        except ValueError as error:
+            QMessageBox.warning(self, title, str(error))
+            return None
 
 
     def on_fit_requested(self):
@@ -166,10 +195,26 @@ class ControlPanel(QWidget):
         return Series(
             x_column=self.x_combo.currentIndex(),
             y_column=self.y_combo.currentIndex(),
-            x_error=self.x_error_input.uncertainty(),
-            y_error=self.y_error_input.uncertainty(),
+            x_error=self.read_uncertainty(self.x_error_input),
+            y_error=self.read_uncertainty(self.y_error_input),
             style=self.style_combo.currentText(),
         )
+
+
+    def read_uncertainty(self, widget):
+        uncertainty = widget.uncertainty()
+        if uncertainty is not None and uncertainty.column in self.columns():
+            raise ValueError(
+                f"Δ{widget.axis} uses column '{widget.column_combo.currentText()}', "
+                "which is the plotted data itself. "
+                "Choose the column with uncertainties or use Value."
+            )
+        return uncertainty
+
+
+    def show_uncertainty_button(self, has_uncertainties):
+        action = "Update" if has_uncertainties else "Add"
+        self.uncertainty_button.setText(f"{action} uncertainties")
 
 
     def apply_series(self, series):
@@ -182,8 +227,14 @@ class ControlPanel(QWidget):
 
         self.x_error_input.set_uncertainty(series.x_error)
         self.y_error_input.set_uncertainty(series.y_error)
+        self.show_uncertainty_button(series.has_uncertainties)
         self.style_combo.setCurrentText(series.style)
         self.fit_panel.show_fit_settings(series.fit)
+
+
+    def show_new_series(self):
+        self.show_uncertainty_button(False)
+        self.fit_panel.show_fit_settings(None)
 
 
     def show_theme(self, name):

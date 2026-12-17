@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
         self.sheets.sheets_changed.connect(self.on_sheets_changed)
         self.control_panel.plot_requested.connect(self.plot_columns)
         self.control_panel.add_requested.connect(self.add_series)
+        self.control_panel.uncertainties_requested.connect(self.set_uncertainties)
         self.control_panel.range_requested.connect(self.pick_range)
         self.plot_tabs.range_picked.connect(self.on_range_picked)
         self.control_panel.fit_requested.connect(self.fit_series)
@@ -234,7 +235,7 @@ class MainWindow(QMainWindow):
         if panel.settings is not None:
             self.control_panel.apply_series(panel.settings.series[panel.active_series])
         else:
-            self.control_panel.fit_panel.show_fit_settings(None)
+            self.control_panel.show_new_series()
         self.control_panel.show_theme(panel.plot_theme.name)
 
         if panel.fits:
@@ -252,7 +253,7 @@ class MainWindow(QMainWindow):
         shown = self.shown_settings()
         index = shown.find(self.control_panel.columns()) if shown else None
         if index is None:
-            self.control_panel.fit_panel.show_fit_settings(None)
+            self.control_panel.show_new_series()
             return
         panel.active_series = index
         self.control_panel.apply_series(shown.series[index])
@@ -540,6 +541,20 @@ class MainWindow(QMainWindow):
         if index is not None:
             series = replace(series, fit=settings.series[index].fit)
         self.draw_series("Add to plot", settings.with_series(series), series)
+
+
+    def set_uncertainties(self, series):
+        shown = self.shown_settings()
+        index = shown.find(series.columns) if shown else None
+        if index is not None:
+            plotted = replace(
+                shown.series[index], x_error=series.x_error, y_error=series.y_error
+            )
+            self.draw_series("Uncertainties", shown.with_series(plotted), plotted)
+        elif series.has_uncertainties:
+            self.add_series(series)
+        else:
+            self.statusBar().showMessage("Choose Column or Value first")
 
 
     def pick_range(self):

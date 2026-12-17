@@ -111,6 +111,58 @@ def test_every_series_has_its_own_fit(window):
     assert "[U]" in panel.result_view.toPlainText()
 
 
+def test_uncertainty_column_must_be_chosen(window, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: shown.append(args[2]))
+    add_columns(window)
+    controls = window.control_panel
+    controls.x_error_input.mode_combo.setCurrentText("Column")
+    assert controls.x_error_input.column_combo.currentIndex() == -1
+    for button in (
+        controls.plot_button,
+        controls.add_button,
+        controls.fit_panel.fit_button,
+        controls.uncertainty_button,
+    ):
+        button.click()
+    assert len(shown) == 4
+    assert all("Choose the column with X" in text for text in shown)
+    controls.x_error_input.column_combo.setCurrentIndex(0)
+    controls.plot_button.click()
+    assert "plotted data itself" in shown[-1]
+    assert window.plot_tabs.current_panel().is_empty
+
+
+def test_uncertainties_are_added_edited_and_removed(window):
+    add_columns(window)
+    controls = window.control_panel
+    controls.uncertainty_button.click()
+    assert "Choose Column or Value" in window.statusBar().currentMessage()
+    run(window, "fit(A, [B, C])")
+    assert controls.uncertainty_button.text() == "Add uncertainties"
+
+    user_chooses(window, 2)
+    controls.y_error_input.mode_combo.setCurrentText("Value")
+    controls.y_error_input.value_edit.setText("0,006")
+    controls.uncertainty_button.click()
+    assert controls.uncertainty_button.text() == "Update uncertainties"
+    assert controls.y_combo.currentIndex() == 2
+    assert list(results(window)) == [0, 1]
+    assert not results(window)[0].is_weighted
+    assert results(window)[1].is_weighted
+
+    controls.y_error_input.value_edit.setText("0.5")
+    controls.y_error_input.value_edit.returnPressed.emit()
+    series = window.plot_tabs.current_panel().settings.series
+    assert series[0].y_error is None
+    assert series[1].y_error == Uncertainty.constant(0.5)
+
+    controls.y_error_input.set_uncertainty(None)
+    controls.uncertainty_button.click()
+    assert not results(window)[1].is_weighted
+    assert controls.uncertainty_button.text() == "Add uncertainties"
+
+
 def test_fit_is_removed_from_one_series(window):
     add_columns(window)
     run(window, "fit(A, [B, C])")

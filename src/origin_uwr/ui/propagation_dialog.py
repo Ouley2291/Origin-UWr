@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
 
 from ..core import (
     Dataset,
-    FormulaError,
     column_index,
     column_letter,
     measured_columns,
@@ -136,15 +135,15 @@ class PropagationDialog(QDialog):
 
     def accept(self):
         name = self.column_combo.currentData()
-        errors = {
-            column: Dataset.error_source(widget.uncertainty())
-            for column, widget in self.inputs.items()
-        }
         target = self.target_combo.currentIndex()
         try:
+            errors = {
+                column: Dataset.error_source(widget.uncertainty())
+                for column, widget in self.inputs.items()
+            }
             formula = propagation_formula(name, self.table.formulas, errors)
             self.table.write_uncertainty(name, target, formula)
-        except FormulaError as error:
+        except ValueError as error:
             self.error_label.setText(str(error))
             self.error_label.show()
             return

@@ -31,6 +31,11 @@ class Series:
         return self.x_column, self.y_column
 
 
+    @property
+    def has_uncertainties(self):
+        return self.x_error is not None or self.y_error is not None
+
+
     def style_options(self, number=0):
         options = dict(PLOT_STYLES[self.style])
         if options["marker"]:
