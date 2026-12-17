@@ -44,22 +44,35 @@ class FitModel:
     formula: str
     function: Callable
     parameter_names: tuple[str, ...]
+    expression: str
     initial_guess: Callable | None = None
 
 
 MODELS = {
     model.name: model
     for model in (
-        FitModel("Linear", "a·x + b", linear, ("a", "b")),
-        FitModel("Quadratic", "a·x² + b·x + c", quadratic, ("a", "b", "c")),
+        FitModel("Linear", "a·x + b", linear, ("a", "b"), "a * x_fit + b"),
         FitModel(
-            "Exponential", "a·exp(b·x)", exponential, ("a", "b"), guess_exponential
+            "Quadratic",
+            "a·x² + b·x + c",
+            quadratic,
+            ("a", "b", "c"),
+            "a * x_fit**2 + b * x_fit + c",
+        ),
+        FitModel(
+            "Exponential",
+            "a·exp(b·x)",
+            exponential,
+            ("a", "b"),
+            "a * np.exp(b * x_fit)",
+            guess_exponential,
         ),
         FitModel(
             "Gaussian",
             "a·exp(-(x - μ)² / 2σ²)",
             gaussian,
             ("a", "μ", "σ"),
+            "a * np.exp(-((x_fit - μ) ** 2) / (2 * σ**2))",
             guess_gaussian,
         ),
     )

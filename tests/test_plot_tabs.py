@@ -1,6 +1,6 @@
 import pytest
-from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QInputDialog
+from PySide6.QtCore import QEvent, QSettings
+from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from origin_uwr.core import Dataset, Uncertainty
 from origin_uwr.ui import MainWindow
@@ -119,3 +119,27 @@ def test_editing_custom_theme_updates_every_custom_plot(window):
 
     colors = {panel.plot_theme.data_color for panel in window.plot_tabs.panels()}
     assert colors == {DARK_THEME.data_color}
+
+
+def test_plotting_asks_before_replacing_edited_code(window, monkeypatch):
+    button = window.control_panel.plot_button
+    button.click()
+    window.plot_area.code_button.click()
+    panel = window.plot_tabs.current_panel()
+    panel.code_dialog.editor.set_code("ax.set_title('Mine')")
+    panel.code_dialog.run_button.click()
+
+    answers = iter([QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes])
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: next(answers))
+    button.click()
+    assert panel.canvas.axes.get_title() == "Mine"
+    button.click()
+    assert panel.canvas.axes.get_title() == "y vs x"
+
+
+def test_closing_plot_with_open_code_window(window, qapp):
+    window.plot_area.code_button.click()
+    window.plot_tabs.close_plot(0)
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    qapp.processEvents()
+    assert titles(window) == ["Plot 1"]

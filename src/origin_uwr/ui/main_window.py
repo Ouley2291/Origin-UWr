@@ -231,6 +231,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Plot", str(error))
             return
 
+        if not self.confirm_replace_code():
+            return
         self.plot_area.restore()
         self.plot_tabs.current_panel().show_plot(data, settings)
         self.control_panel.clear_result()
@@ -247,10 +249,24 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Fit", str(error))
             return
 
+        if not self.confirm_replace_code():
+            return
         self.plot_area.restore()
         self.plot_tabs.current_panel().show_fit(data, result, settings)
         self.control_panel.show_fit_result(result)
         self.statusBar().showMessage(self.fit_status(model_name, result))
+
+
+    def confirm_replace_code(self):
+        if not self.plot_tabs.current_panel().has_custom_code:
+            return True
+
+        answer = QMessageBox.question(
+            self,
+            "Replace plot code",
+            "You have edited the code of this plot. Replace it with a new plot?",
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
 
     def xy_data(self, settings):

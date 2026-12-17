@@ -25,6 +25,8 @@ class PlotArea(QWidget):
         self.tabs = PlotTabs(theme_library)
         self.add_button = self.create_button("", "New plot")
         self.add_button.setIcon(load_icon("plus"))
+        self.code_button = self.create_button("", "Edit plot code")
+        self.code_button.setIcon(load_icon("code"))
         self.minimize_button = self.create_button("–", "Minimize plots")
 
         self.restore_button = self.create_button("«", "Show plots")
@@ -49,6 +51,7 @@ class PlotArea(QWidget):
         corner_layout.setContentsMargins(4, 2, 4, 2)
         corner_layout.setSpacing(4)
         corner_layout.addWidget(self.add_button)
+        corner_layout.addWidget(self.code_button)
         corner_layout.addWidget(self.minimize_button)
         self.tabs.setCornerWidget(corner)
 
@@ -60,6 +63,7 @@ class PlotArea(QWidget):
 
     def connect_signals(self):
         self.add_button.clicked.connect(self.tabs.add_plot)
+        self.code_button.clicked.connect(self.tabs.open_code)
         self.minimize_button.clicked.connect(self.minimize)
         self.restore_button.clicked.connect(self.restore)
 

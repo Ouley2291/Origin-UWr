@@ -40,3 +40,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 88
 target-version = "py310"
+
+
+[tool.ruff.lint.per-file-ignores]
+"src/origin_uwr/core/plot_code.py" = ["S102"]

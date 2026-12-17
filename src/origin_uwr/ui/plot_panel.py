@@ -1,7 +1,7 @@
-import numpy as np
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from .plot_canvas import PlotCanvas
+from .plot_code_dialog import PlotCodeDialog
 from .plot_toolbar import PlotToolbar
 
 
@@ -11,6 +11,7 @@ class PlotPanel(QWidget):
 
         self.settings = None
         self.fit_result = None
+        self.code_dialog = None
         self.canvas = PlotCanvas(self)
         self.toolbar = PlotToolbar(self.canvas, self, theme_library)
 
@@ -22,7 +23,14 @@ class PlotPanel(QWidget):
 
     @property
     def is_empty(self):
-        return self.canvas.data is None
+        return self.canvas.data is None and not self.has_custom_code
+
+
+    @property
+    def has_custom_code(self):
+        if self.code_dialog is not None and self.code_dialog.has_pending_changes:
+            return True
+        return self.canvas.has_custom_code
 
 
     @property
@@ -37,10 +45,18 @@ class PlotPanel(QWidget):
 
 
     def show_fit(self, data, result, settings):
-        self.show_plot(data, settings)
+        self.settings = settings
         self.fit_result = result
-        x_smooth = np.linspace(data.x.min(), data.x.max(), 500)
-        self.canvas.add_curve(x_smooth, result.evaluate(x_smooth), result.model.name)
+        self.canvas.plot(data, settings.style, result)
+
+
+    def open_code(self, title):
+        if self.code_dialog is None:
+            self.code_dialog = PlotCodeDialog(self.canvas, self)
+        self.code_dialog.setWindowTitle(f"{title} - code")
+        self.code_dialog.show()
+        self.code_dialog.raise_()
+        self.code_dialog.activateWindow()
 
 
     def set_plot_theme(self, theme):

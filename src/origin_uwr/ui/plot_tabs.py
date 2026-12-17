@@ -79,6 +79,10 @@ class PlotTabs(QTabWidget):
             self.setTabText(index, title.strip())
 
 
+    def open_code(self):
+        self.current_panel().open_code(self.tabText(self.currentIndex()))
+
+
     def start_new_data(self):
         for panel in self.panels():
             panel.settings = None
