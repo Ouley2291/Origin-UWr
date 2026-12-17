@@ -88,9 +88,8 @@ class PlotCanvas(FigureCanvasQTAgg):
         self,
         data,
         style="Line",
-        result=None,
+        fits=None,
         others=(),
-        fitted=0,
         residuals=False,
     ):
         self.has_plot = True
@@ -105,7 +104,7 @@ class PlotCanvas(FigureCanvasQTAgg):
         if self.is_linked:
             self.columns, self.formulas = self.look_up_with_formulas(columns)
         self.generated_body = generate_plot_code(
-            data, PLOT_STYLES[style], result, others, fitted, residuals
+            data, PLOT_STYLES[style], fits, others, residuals
         )
         self.body = self.generated_body
         self.render()

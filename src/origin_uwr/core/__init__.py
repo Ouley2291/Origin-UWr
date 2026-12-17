@@ -10,7 +10,7 @@ from .columns import (
 from .csv_io import read_csv, write_csv
 from .custom_model import custom_model, find_model
 from .dataset import Dataset, PlotData, XYData
-from .fitting import MODELS, FitModel, FitResult, fit, range_mask
+from .fitting import MODELS, FitModel, FitResult, PlotFit, fit, range_mask
 from .formulas import (
     FormulaError,
     as_series,
@@ -43,10 +43,11 @@ from .plot_code import (
     renamed_lines,
     replace_lines,
     run_plot_code,
+    series_labels,
     split_plot_code,
     standalone_script,
 )
-from .plot_settings import PLOT_STYLES, PlotSettings, Series
+from .plot_settings import PLOT_STYLES, FitSettings, PlotSettings, Series
 from .project import (
     PROJECT_SUFFIX,
     PlotState,
@@ -73,9 +74,11 @@ __all__ = [
     "Dataset",
     "FitModel",
     "FitResult",
+    "FitSettings",
     "FormulaError",
     "PlotCodeError",
     "PlotData",
+    "PlotFit",
     "PlotSettings",
     "PlotState",
     "Project",
@@ -133,6 +136,7 @@ __all__ = [
     "run_plot_code",
     "run_script",
     "same_columns",
+    "series_labels",
     "sort_names",
     "split_key",
     "split_plot_code",

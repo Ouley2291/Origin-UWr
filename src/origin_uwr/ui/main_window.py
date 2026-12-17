@@ -121,14 +121,16 @@ class MainWindow(QMainWindow):
         self.control_panel.add_requested.connect(self.add_series)
         self.control_panel.range_requested.connect(self.pick_range)
         self.plot_tabs.range_picked.connect(self.on_range_picked)
-        self.control_panel.fit_requested.connect(self.fit_columns)
+        self.control_panel.fit_requested.connect(self.fit_series)
+        self.control_panel.remove_fit_requested.connect(self.remove_fit)
+        self.control_panel.columns_chosen.connect(self.on_columns_chosen)
         self.control_panel.plot_theme_changed.connect(self.plot_tabs.set_plot_theme)
         self.plot_tabs.columns_changed.connect(self.update_fit_state)
         self.plot_tabs.plots_changed.connect(self.mark_changed)
         self.plot_tabs.plot_closed.connect(self.on_plot_closed)
         self.plot_tabs.plot_renamed.connect(self.on_plot_renamed)
         self.python_window.script_changed.connect(self.mark_changed)
-        self.plot_tabs.plot_selected.connect(self.show_plot_controls)
+        self.plot_tabs.plot_selected.connect(self.on_plot_selected)
         self.plot_area.minimized_changed.connect(self.resize_plot_area)
 
 
@@ -210,6 +212,17 @@ class MainWindow(QMainWindow):
         for panel in self.plot_tabs.panels():
             if panel.canvas.column_source is table:
                 panel.rename_column(column, old_name, names)
+        panel = self.plot_tabs.current_panel()
+        if panel.fits and table is self.table and self.shown_settings():
+            self.control_panel.show_fit_results(
+                panel.fit_summary(names), panel.settings.residuals
+            )
+            self.update_fit_state()
+
+
+    def on_plot_selected(self, panel):
+        self.control_panel.fit_panel.show_range(None)
+        self.show_plot_controls(panel)
 
 
     def show_plot_controls(self, panel):
@@ -219,16 +232,35 @@ class MainWindow(QMainWindow):
             )
             return
         if panel.settings is not None:
-            self.control_panel.apply_series(panel.settings.fitted_series)
+            self.control_panel.apply_series(panel.settings.series[panel.active_series])
+        else:
+            self.control_panel.fit_panel.show_fit_settings(None)
         self.control_panel.show_theme(panel.plot_theme.name)
 
-        if panel.fit_result is None:
-            self.control_panel.clear_result()
-        else:
-            self.control_panel.show_fit_result(
-                panel.fit_result, panel.settings is not None and panel.settings.residuals
+        if panel.fits:
+            self.control_panel.show_fit_results(
+                panel.fit_summary(self.table.column_names()), panel.settings.residuals
             )
+        else:
+            self.control_panel.clear_result()
         self.update_fit_state()
+
+
+    def on_columns_chosen(self):
+        self.control_panel.fit_panel.show_range(None)
+        panel = self.plot_tabs.current_panel()
+        shown = self.shown_settings()
+        index = shown.find(self.control_panel.columns()) if shown else None
+        if index is None:
+            self.control_panel.fit_panel.show_fit_settings(None)
+            return
+        panel.active_series = index
+        self.control_panel.apply_series(shown.series[index])
+
+
+    def shown_settings(self):
+        panel = self.plot_tabs.current_panel()
+        return panel.settings if self.plot_tabs.is_current_source(panel) else None
 
 
     def update_fit_state(self):
@@ -472,11 +504,27 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Plot", str(error))
 
 
-    def fit_columns(self, settings, model_name):
+    def fit_series(self, series, residuals):
+        shown = self.shown_settings() or PlotSettings(())
+        settings = replace(shown.with_series(series), residuals=residuals)
+        self.draw_series("Fit", settings, series)
+
+
+    def remove_fit(self):
+        shown = self.shown_settings()
+        index = shown.find(self.control_panel.columns()) if shown else None
+        if index is None or shown.series[index].fit is None:
+            self.statusBar().showMessage("The chosen data has no fit")
+            return
+        series = replace(shown.series[index], fit=None)
+        self.draw_series("Remove fit", shown.with_series(series), series)
+
+
+    def draw_series(self, title, settings, series):
         try:
-            self.draw_from_controls(self.keep_other_series(settings), model_name)
+            self.draw_from_controls(settings, settings.find(series.columns))
         except ValueError as error:
-            QMessageBox.warning(self, "Fit", str(error))
+            QMessageBox.warning(self, title, str(error))
 
 
     def add_series(self, series):
@@ -488,28 +536,10 @@ class MainWindow(QMainWindow):
         if settings is None:
             self.plot_columns(PlotSettings((series,)))
             return
-        result = panel.fit_result
-        try:
-            self.draw_from_controls(
-                settings.with_series(series), result.model.name if result else None
-            )
-        except ValueError as error:
-            QMessageBox.warning(self, "Add to plot", str(error))
-            return
-        self.control_panel.apply_series(series)
-
-
-    def keep_other_series(self, settings):
-        panel = self.plot_tabs.current_panel()
-        shown = panel.settings if self.plot_tabs.is_current_source(panel) else None
-        series = settings.series[0]
-        if shown is None or shown.find(series.columns) is None:
-            return settings
-        return replace(
-            settings,
-            series=shown.with_series(series).series,
-            fitted=shown.find(series.columns),
-        )
+        index = settings.find(series.columns)
+        if index is not None:
+            series = replace(series, fit=settings.series[index].fit)
+        self.draw_series("Add to plot", settings.with_series(series), series)
 
 
     def pick_range(self):
@@ -528,8 +558,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Range selected, now click Fit")
 
 
-    def draw_from_controls(self, settings, model_name=None):
-        self.draw_plot(settings, model_name)
+    def draw_from_controls(self, settings, active=None):
+        self.draw_plot(settings, active=active)
         panel = self.plot_tabs.current_panel()
         if panel.settings is not settings:
             return
@@ -550,15 +580,15 @@ class MainWindow(QMainWindow):
 
     def plot_code(self, panel, title):
         settings = panel.settings
+        fits = [series.fit for series in settings.series]
         return plot_call(
             *self.letters(settings),
             [series.style for series in settings.series],
-            panel.fit_result.model.name if panel.fit_result else None,
+            [None if fit is None else fit.model for fit in fits],
             [Dataset.error_source(series.x_error) for series in settings.series],
             [Dataset.error_source(series.y_error) for series in settings.series],
             title,
-            settings.fitted,
-            settings.x_range,
+            [None if fit is None else fit.x_range for fit in fits],
             settings.residuals,
         )
 
@@ -581,32 +611,47 @@ class MainWindow(QMainWindow):
             self.replace_plot_call(panel, old_title, call, append=False)
 
 
-    def draw_plot(self, settings, model_name=None, title=None):
+    def draw_plot(self, settings, title=None, active=None):
         points, plots = self.read_data(settings)
-        result = None
-        if model_name is not None:
-            result = self.fit_points(points[settings.fitted], model_name, settings)
+        results = self.fit_all(points, settings)
 
         if title:
             self.plot_tabs.select_or_add(title)
         self.plot_tabs.prepare_panel()
         if not self.confirm_replace_code():
-            return result
+            return results
 
         self.plot_area.restore()
         panel = self.plot_tabs.current_panel()
-        panel.show_plot(plots, settings, result)
+        panel.show_plot(plots, settings, results)
+        if active is not None:
+            panel.active_series = active
         self.show_plot_controls(panel)
+        result = results.get(panel.active_series)
         self.statusBar().showMessage(
             self.fit_status(result) if result else self.plot_status(points)
         )
-        return result
+        return results
+
+
+    def fit_all(self, points, settings):
+        results = {}
+        for index in settings.fitted:
+            series = settings.series[index]
+            try:
+                results[index] = self.fit_points(points[index], series.fit)
+            except ValueError as error:
+                if len(settings.series) == 1:
+                    raise
+                name = self.table.column_name(series.y_column)
+                raise ValueError(f"{name}: {error}") from error
+        return results
 
 
     @staticmethod
-    def fit_points(points, model_name, settings):
+    def fit_points(points, settings):
         return fit(
-            find_model(model_name),
+            find_model(settings.model),
             points.x,
             points.y,
             points.y_errors,

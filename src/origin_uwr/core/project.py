@@ -8,14 +8,14 @@ import numpy as np
 
 from .custom_model import find_model
 from .dataset import Dataset
-from .fitting import FitResult
+from .fitting import FitResult, PlotFit
 from .formulas import calculation_order, is_column_name, split_key
 from .plot_code import generate_plot_code
 from .table_files import unique_name
 
 PROJECT_SUFFIX = ".uwr"
 PROJECT_FORMAT = "origin-uwr"
-PROJECT_VERSION = 2
+PROJECT_VERSION = 3
 
 
 class ProjectError(ValueError):
@@ -31,8 +31,7 @@ class PlotState:
     generated_body: str = ""
     names: list[str] = field(default_factory=list)
     plotted_names: list[str] = field(default_factory=list)
-    fit_result: FitResult | None = None
-    fit_columns: dict[str, np.ndarray] | None = None
+    fits: dict[int, PlotFit] = field(default_factory=dict)
     sheet: int = 0
 
 
@@ -178,17 +177,33 @@ def plot_to_dict(plot):
         "generated_body": plot.generated_body,
         "names": plot.names,
         "plotted_names": plot.plotted_names,
-        "fit": fit_to_dict(plot) if plot.fit_result is not None else None,
+        "fits": [fit_to_dict(index, fit) for index, fit in plot.fits.items()],
     }
+
+
+def with_fit_list(data):
+    if "fits" in data:
+        return data
+    if data["fit"] is None:
+        return {**data, "fits": []}
+
+    settings, index = data["settings"], 0
+    if settings is not None:
+        index = int(settings.get("fitted", 0))
+        series = [dict(item) for item in settings.get("series", [settings])]
+        series[index]["fit"] = {
+            "model": data["fit"]["model"],
+            "x_range": data["fit"].get("x_range"),
+        }
+        settings = {"residuals": False, **settings, "series": series}
+    return {**data, "settings": settings, "fits": [{**data["fit"], "series": index}]}
 
 
 def plot_from_dict(data, sheet_count):
     sheet = int(data.get("sheet", 0))
     if sheet not in range(sheet_count):
         raise ValueError("Wrong sheet of a plot")
-    result, columns = None, None
-    if data["fit"] is not None:
-        result, columns = fit_from_dict(data["fit"])
+    data = with_fit_list(data)
     return PlotState(
         title=as_text(data["title"]),
         theme=dict(data["theme"]),
@@ -197,15 +212,15 @@ def plot_from_dict(data, sheet_count):
         generated_body=as_text(data["generated_body"]),
         names=check_names(data["names"]),
         plotted_names=check_names(data["plotted_names"]),
-        fit_result=result,
-        fit_columns=columns,
+        fits={int(fit["series"]): fit_from_dict(fit) for fit in data["fits"]},
         sheet=sheet,
     )
 
 
-def fit_to_dict(plot):
-    result = plot.fit_result
+def fit_to_dict(index, fit):
+    result = fit.result
     return {
+        "series": index,
         "model": result.model.name,
         "parameters": to_list(result.parameters),
         "errors": to_list(result.errors),
@@ -214,7 +229,7 @@ def fit_to_dict(plot):
         "degrees_of_freedom": result.degrees_of_freedom,
         "weighting": result.weighting,
         "x_range": result.x_range,
-        "columns": {name: to_list(values) for name, values in plot.fit_columns.items()},
+        "columns": {name: to_list(values) for name, values in fit.columns.items()},
     }
 
 
@@ -232,7 +247,8 @@ def fit_from_dict(data):
     count = len(result.model.parameter_names)
     if len(result.parameters) != count or len(result.errors) != count:
         raise ValueError("Wrong number of fit parameters")
-    return result, {name: to_array(values) for name, values in data["columns"].items()}
+    columns = {name: to_array(values) for name, values in data["columns"].items()}
+    return PlotFit(result, columns)
 
 
 def read_range(values):

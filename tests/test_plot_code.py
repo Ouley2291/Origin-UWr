@@ -46,7 +46,7 @@ def test_generated_fit_curve_matches_model(model):
     parameters = np.array([1.5, 2.0, 0.7])[: len(model.parameter_names)]
     result = FitResult(model, parameters, parameters, 1.0)
 
-    axes = run(generate_plot_code(sample_data(), STYLE, result), sample_data())
+    axes = run(generate_plot_code(sample_data(), STYLE, {0: result}), sample_data())
 
     x, y = axes.lines[1].get_data()
     np.testing.assert_allclose(y, result.evaluate(x))
@@ -167,7 +167,7 @@ def test_dialog_runs_resets_and_follows_plot(qapp):
 def test_saved_script_runs_on_its_own(tmp_path):
     data = sample_data(y_error="C")
     result = FitResult(MODELS["Gaussian"], np.array([1, 2, 0.7]), np.ones(3), 1.0)
-    code = columns_code(data.columns) + generate_plot_code(data, STYLE, result)
+    code = columns_code(data.columns) + generate_plot_code(data, STYLE, {0: result})
     code += "fig.savefig('out.png')\n"
     values = {name: getattr(APP_THEME, name) for name in APP_THEME.__dataclass_fields__}
     script = tmp_path / "plot.py"

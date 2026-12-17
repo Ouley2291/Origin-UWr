@@ -13,14 +13,15 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
-from ..core import MODELS, number_text, parse_number
+from ..core import MODELS, FitSettings, find_model, number_text, parse_number
 from .theme import ERROR
 
 CUSTOM_MODEL = "Custom…"
 
 
 class FitPanel(QGroupBox):
-    fit_requested = Signal(str)
+    fit_requested = Signal()
+    remove_requested = Signal()
     range_requested = Signal()
 
     def __init__(self, title="Fit", parent=None):
@@ -49,6 +50,13 @@ class FitPanel(QGroupBox):
         )
         self.fit_button = QPushButton("Fit")
         self.fit_button.setMinimumHeight(32)
+        self.fit_button.setToolTip(
+            "Fit the data chosen in step 1. Every data series can have its own fit."
+        )
+        self.remove_button = QPushButton("Remove fit")
+        self.remove_button.setMinimumHeight(32)
+        self.remove_button.setToolTip("Remove the fit of the data chosen in step 1")
+        self.remove_button.setEnabled(False)
 
         self.outdated_label = QLabel("Data changed, click Fit again")
         self.outdated_label.setStyleSheet(f"color: {ERROR};")
@@ -82,21 +90,21 @@ class FitPanel(QGroupBox):
         range_row.addWidget(self.pick_button)
         form.addRow("X range:", range_row)
         form.addRow(self.residuals_check)
-        form.addRow(self.fit_button)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.fit_button, stretch=1)
+        buttons.addWidget(self.remove_button, stretch=1)
+        form.addRow(buttons)
         form.addRow(QLabel("Results:"))
         form.addRow(self.outdated_label)
         form.addRow(self.result_view)
 
 
     def connect_signals(self):
-        self.fit_button.clicked.connect(self.on_fit_clicked)
-        self.custom_edit.returnPressed.connect(self.on_fit_clicked)
+        self.fit_button.clicked.connect(self.fit_requested)
+        self.remove_button.clicked.connect(self.remove_requested)
+        self.custom_edit.returnPressed.connect(self.fit_requested)
         self.pick_button.clicked.connect(self.range_requested)
         self.model_combo.currentTextChanged.connect(self.on_model_selected)
-
-
-    def on_fit_clicked(self):
-        self.fit_requested.emit(self.model_name())
 
 
     def on_model_selected(self, name):
@@ -114,6 +122,19 @@ class FitPanel(QGroupBox):
         else:
             self.model_combo.setCurrentText(CUSTOM_MODEL)
             self.custom_edit.setText(name)
+
+
+    def fit_settings(self):
+        return FitSettings(find_model(self.model_name()).name, self.x_range())
+
+
+    def show_fit_settings(self, fit):
+        if fit is None:
+            self.remove_button.setEnabled(False)
+            return
+        self.remove_button.setEnabled(True)
+        self.select_model(fit.model)
+        self.show_range(fit.x_range)
 
 
     def x_range(self):
@@ -143,11 +164,9 @@ class FitPanel(QGroupBox):
             edit.setText("" if value is None else number_text(value))
 
 
-    def show_result(self, result, residuals=False):
-        self.select_model(result.model.name)
-        self.show_range(result.x_range)
+    def show_results(self, text, residuals=False):
         self.residuals_check.setChecked(residuals)
-        self.result_view.setPlainText(result.summary())
+        self.result_view.setPlainText(text)
         self.set_outdated(False)
 
 

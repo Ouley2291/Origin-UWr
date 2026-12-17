@@ -1,7 +1,16 @@
 import json
 from dataclasses import asdict
 
-from ..core import PLOT_STYLES, PlotSettings, PlotState, Series, Uncertainty, read_range
+from ..core import (
+    PLOT_STYLES,
+    FitSettings,
+    PlotSettings,
+    PlotState,
+    Series,
+    Uncertainty,
+    find_model,
+    read_range,
+)
 from .plot_themes import APP_THEME, BUILT_IN_THEMES, CUSTOM_THEME_NAME, theme_from_json
 
 
@@ -15,16 +24,16 @@ def save_plot(panel, title, sheet=0):
         generated_body=canvas.generated_body,
         names=list(canvas.columns),
         plotted_names=sorted(canvas.plotted_names),
-        fit_result=panel.fit_result,
-        fit_columns=panel.fit_columns,
+        fits=panel.fits,
         sheet=sheet,
     )
 
 
 def restore_plot(panel, state):
     panel.settings = read_settings(state.settings)
-    panel.fit_result = state.fit_result
-    panel.fit_columns = state.fit_columns
+    fitted = panel.settings.fitted if panel.settings is not None else []
+    panel.fits = {index: fit for index, fit in state.fits.items() if index in fitted}
+    panel.select_fitted_series()
     panel.canvas.restore(state, read_theme(state.theme))
 
 
@@ -42,15 +51,11 @@ def read_settings(values):
         if "series" not in values:
             return PlotSettings((read_series(values),))
         series = tuple(read_series(item) for item in values["series"])
-        settings = PlotSettings(
-            series=series,
-            fitted=int(values["fitted"]),
-            x_range=read_range(values["x_range"]),
-            residuals=bool(values["residuals"]),
-        )
+        if not series:
+            return None
+        return PlotSettings(series, residuals=bool(values["residuals"]))
     except (KeyError, TypeError, ValueError):
         return None
-    return settings if 0 <= settings.fitted < len(series) else None
 
 
 def read_series(values):
@@ -62,6 +67,15 @@ def read_series(values):
         x_error=read_uncertainty(values["x_error"]),
         y_error=read_uncertainty(values["y_error"]),
         style=values["style"],
+        fit=read_fit(values.get("fit")),
+    )
+
+
+def read_fit(values):
+    if values is None:
+        return None
+    return FitSettings(
+        find_model(values["model"]).name, read_range(values["x_range"])
     )
 
 

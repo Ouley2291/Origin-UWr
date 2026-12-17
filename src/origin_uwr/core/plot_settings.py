@@ -11,12 +11,19 @@ SERIES_MARKERS = ["o", "s", "^", "D", "v", "P"]
 
 
 @dataclass(frozen=True)
+class FitSettings:
+    model: str
+    x_range: tuple[float | None, float | None] | None = None
+
+
+@dataclass(frozen=True)
 class Series:
     x_column: int
     y_column: int
     x_error: Uncertainty | None = None
     y_error: Uncertainty | None = None
     style: str = "Scatter"
+    fit: FitSettings | None = None
 
 
     @property
@@ -34,14 +41,12 @@ class Series:
 @dataclass(frozen=True)
 class PlotSettings:
     series: tuple[Series, ...]
-    fitted: int = 0
-    x_range: tuple[float | None, float | None] | None = None
     residuals: bool = False
 
 
     @property
-    def fitted_series(self):
-        return self.series[self.fitted]
+    def fitted(self):
+        return [index for index, item in enumerate(self.series) if item.fit is not None]
 
 
     def find(self, columns):

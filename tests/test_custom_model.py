@@ -66,7 +66,7 @@ def test_generated_code_survives_difficult_names():
     from matplotlib.figure import Figure
 
     figure = Figure()
-    code = generate_plot_code(data, {"marker": "o"}, result, residuals=True)
+    code = generate_plot_code(data, {"marker": "o"}, {0: result}, residuals=True)
     variables = run_plot_code(
         code, figure, figure.add_subplot(), APP_THEME, data.columns
     )

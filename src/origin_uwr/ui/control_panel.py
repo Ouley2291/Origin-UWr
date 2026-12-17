@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -21,7 +23,9 @@ class ControlPanel(QWidget):
     plot_requested = Signal(object)
     add_requested = Signal(object)
     range_requested = Signal()
-    fit_requested = Signal(object, str)
+    fit_requested = Signal(object, bool)
+    remove_fit_requested = Signal()
+    columns_chosen = Signal()
     plot_theme_changed = Signal(object)
 
     def __init__(self, theme_library, parent=None):
@@ -108,6 +112,9 @@ class ControlPanel(QWidget):
         self.theme_combo.currentTextChanged.connect(self.on_theme_selected)
         self.customize_button.clicked.connect(self.customize_theme)
         self.fit_panel.fit_requested.connect(self.on_fit_requested)
+        self.fit_panel.remove_requested.connect(self.remove_fit_requested)
+        self.x_combo.activated.connect(self.columns_chosen)
+        self.y_combo.activated.connect(self.columns_chosen)
 
 
     def current_theme(self):
@@ -142,18 +149,17 @@ class ControlPanel(QWidget):
         self.add_requested.emit(self.series())
 
 
-    def on_fit_requested(self, model_name):
+    def on_fit_requested(self):
         try:
-            x_range = self.fit_panel.x_range()
+            series = replace(self.series(), fit=self.fit_panel.fit_settings())
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
             return
-        settings = PlotSettings(
-            (self.series(),),
-            x_range=x_range,
-            residuals=self.fit_panel.residuals_check.isChecked(),
-        )
-        self.fit_requested.emit(settings, model_name)
+        self.fit_requested.emit(series, self.fit_panel.residuals_check.isChecked())
+
+
+    def columns(self):
+        return self.x_combo.currentIndex(), self.y_combo.currentIndex()
 
 
     def series(self):
@@ -177,6 +183,7 @@ class ControlPanel(QWidget):
         self.x_error_input.set_uncertainty(series.x_error)
         self.y_error_input.set_uncertainty(series.y_error)
         self.style_combo.setCurrentText(series.style)
+        self.fit_panel.show_fit_settings(series.fit)
 
 
     def show_theme(self, name):
@@ -207,8 +214,8 @@ class ControlPanel(QWidget):
         self.y_error_input.rename_column(column, name)
 
 
-    def show_fit_result(self, result, residuals=False):
-        self.fit_panel.show_result(result, residuals)
+    def show_fit_results(self, text, residuals=False):
+        self.fit_panel.show_results(text, residuals)
 
 
     def set_fit_outdated(self, outdated):

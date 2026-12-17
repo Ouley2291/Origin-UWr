@@ -136,6 +136,12 @@ class FitResult:
         return "\n".join(lines)
 
 
+@dataclass
+class PlotFit:
+    result: FitResult
+    columns: dict[str, np.ndarray]
+
+
 EFFECTIVE_VARIANCE_ITERATIONS = 5
 
 

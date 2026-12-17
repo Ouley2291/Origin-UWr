@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ..core import align_columns, renamed_lines, same_columns
+from ..core import PlotFit, align_columns, renamed_lines, same_columns, series_labels
 from .plot_canvas import PlotCanvas
 from .plot_code_dialog import PlotCodeDialog
 from .plot_toolbar import PlotToolbar
@@ -11,8 +11,8 @@ class PlotPanel(QWidget):
         super().__init__(parent)
 
         self.settings = None
-        self.fit_result = None
-        self.fit_columns = None
+        self.fits = {}
+        self.active_series = 0
         self.code_dialog = None
         self.canvas = PlotCanvas(self, column_source)
         self.toolbar = PlotToolbar(self.canvas, self, theme_library)
@@ -37,14 +37,21 @@ class PlotPanel(QWidget):
 
     @property
     def is_fit_outdated(self):
-        if self.fit_result is None:
-            return False
+        return any(self.has_changed(fit.columns) for fit in self.fits.values())
+
+
+    def has_changed(self, columns):
         current = self.canvas.columns
-        names = [name for name in self.fit_columns if name in current]
+        names = [name for name in columns if name in current]
         return not same_columns(
-            align_columns({name: self.fit_columns[name] for name in names}),
+            align_columns({name: columns[name] for name in names}),
             align_columns({name: current[name] for name in names}),
         )
+
+
+    @property
+    def results(self):
+        return {index: fit.result for index, fit in self.fits.items()}
 
 
     @property
@@ -52,11 +59,29 @@ class PlotPanel(QWidget):
         return self.canvas.plot_theme
 
 
-    def show_plot(self, plots, settings, result=None):
-        fitted = settings.fitted if result is not None else 0
+    def select_fitted_series(self):
+        fitted = self.settings.fitted if self.settings is not None else []
+        self.active_series = fitted[0] if fitted else 0
+
+
+    def fit_summary(self, names):
+        results = self.results
+        if self.settings is None or len(self.settings.series) == 1:
+            return "\n\n".join(result.summary() for result in results.values())
+        labels = series_labels(self.label_pairs(names))
+        return "\n\n".join(
+            f"[{labels[index]}]\n{result.summary()}"
+            for index, result in results.items()
+        )
+
+
+    def show_plot(self, plots, settings, results):
         self.settings = settings
-        self.fit_result = result
-        self.fit_columns = None if result is None else plots[fitted].columns
+        self.select_fitted_series()
+        self.fits = {
+            index: PlotFit(result, plots[index].columns)
+            for index, result in results.items()
+        }
         others = [
             (data, series.style_options(number))
             for number, (data, series) in enumerate(
@@ -66,9 +91,8 @@ class PlotPanel(QWidget):
         self.canvas.plot(
             plots[0],
             settings.series[0].style,
-            result,
+            results,
             others[1:],
-            fitted,
             settings.residuals,
         )
 
@@ -88,8 +112,12 @@ class PlotPanel(QWidget):
         if not any(column in series.columns for series in self.settings.series):
             return
         old_names = [*names[:column], old_name, *names[column + 1 :]]
+        models = [
+            None if series.fit is None else series.fit.model
+            for series in self.settings.series
+        ]
         self.canvas.rename_labels(
-            renamed_lines(self.label_pairs(old_names), self.label_pairs(names))
+            renamed_lines(self.label_pairs(old_names), self.label_pairs(names), models)
         )
 
 
@@ -105,13 +133,8 @@ class PlotPanel(QWidget):
             self.code_dialog.setWindowTitle(f"{title} - code")
 
 
-    def shows(self, settings, model_name):
-        shown_model = self.fit_result.model.name if self.fit_result else None
-        return (
-            self.settings == settings
-            and shown_model == model_name
-            and not self.is_fit_outdated
-        )
+    def shows(self, settings):
+        return self.settings == settings and not self.is_fit_outdated
 
 
     def set_plot_theme(self, theme):

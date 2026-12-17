@@ -82,7 +82,7 @@ def test_project_round_trip(window, tmp_path):
     fill(window)
     path = str(tmp_path / "my.uwr")
     before = state(window)
-    result = window.plot_tabs.widget(0).fit_result.summary()
+    result = window.plot_tabs.widget(0).fits[0].result.summary()
 
     assert window.write_to(path)
     assert not window.isWindowModified()

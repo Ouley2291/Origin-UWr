@@ -61,9 +61,7 @@ class PlotCodeParts:
     local_names: list[str]
 
 
-def generate_plot_code(
-    data=None, style=None, result=None, others=(), fitted=0, residuals=False
-):
+def generate_plot_code(data=None, style=None, fits=None, others=(), residuals=False):
     if data is None:
         return GRID_CODE
 
@@ -77,12 +75,17 @@ def generate_plot_code(
         parts.append(data_code(item, options, labels[index], index))
     parts.append("".join(f"{line}\n" for line in label_lines(pairs)))
 
-    if result is not None:
-        parts.append(fit_code(result, name_suffix(fitted)))
-    if result is not None or others:
+    fits = fits or {}
+    if fits and residuals:
+        parts.append(RESIDUALS_AXES_CODE)
+    for index, result in fits.items():
+        item, options = series[index]
+        label = fit_label(labels[index], result.model.name, len(series))
+        parts.append(fit_code(result, label, index, options))
+        if residuals:
+            parts.append(residuals_code(result, item, index))
+    if fits or others:
         parts.append("ax.legend()\n")
-    if result is not None and residuals:
-        parts.append(residuals_code(result, series[fitted][0], fitted))
     return "\n".join(parts)
 
 
@@ -158,25 +161,46 @@ def label_lines(pairs):
     ]
 
 
-def renamed_lines(old_pairs, new_pairs):
-    old_lines = label_lines(old_pairs)
-    new_lines = label_lines(new_pairs)
-    if len(old_pairs) > 1:
-        old_lines += [f"    label={name!r}," for name in series_labels(old_pairs)]
-        new_lines += [f"    label={name!r}," for name in series_labels(new_pairs)]
+def fit_label(label, model_name, series_count):
+    return model_name if series_count == 1 else f"{label}: {model_name}"
+
+
+def renamed_lines(old_pairs, new_pairs, models):
+    old_lines = label_lines(old_pairs) + legend_lines(old_pairs, models)
+    new_lines = label_lines(new_pairs) + legend_lines(new_pairs, models)
     return dict(zip(old_lines, new_lines, strict=True))
+
+
+def legend_lines(pairs, models):
+    if len(pairs) == 1:
+        return []
+    labels = series_labels(pairs)
+    names = labels + [
+        fit_label(label, model, len(pairs))
+        for label, model in zip(labels, models, strict=True)
+        if model is not None
+    ]
+    return [f"    label={name!r}," for name in names]
 
 
 def replace_lines(code, renamed):
     return "\n".join(renamed.get(line, line) for line in code.split("\n"))
 
 
-def fit_code(result, suffix=""):
+def fit_color(index):
+    return series_color(index) if index else "theme.fit_color"
+
+
+def fit_line(index, style):
+    return "--" if index and style.get("linestyle") else "-"
+
+
+def fit_code(result, label, index=0, style=None):
     parameters = "".join(
         f"{name} = {number_code(value)}\n"
         for name, value in zip(result.model.code_names, result.parameters, strict=True)
     )
-    x = f"x{suffix}"
+    x = f"x{name_suffix(index)}"
     mask = ""
     if result.x_range is not None:
         mask = f"fitted = {range_code(x, result.x_range)}\n"
@@ -186,10 +210,10 @@ def fit_code(result, suffix=""):
         [
             "x_fit",
             "y_fit",
-            "color=theme.fit_color",
+            f"color={fit_color(index)}",
             "linewidth=theme.fit_line_width",
-            "linestyle='-'",
-            f"label={result.model.name!r}",
+            f"linestyle={fit_line(index, style or {})!r}",
+            f"label={label!r}",
         ],
     )
     return (
@@ -235,7 +259,7 @@ def residuals_code(result, data, index=0):
             "markersize=theme.marker_size",
         ],
     )
-    return f"{RESIDUALS_AXES_CODE}\nresiduals = y{suffix} - ({model})\n{points}"
+    return f"residuals = y{suffix} - ({model})\n{points}"
 
 
 def call_code(function, arguments):

@@ -4,7 +4,13 @@ import json
 import pytest
 from PySide6.QtWidgets import QMessageBox
 
-from origin_uwr.core import Uncertainty, plot_call, project_to_json, replace_plot_call
+from origin_uwr.core import (
+    Uncertainty,
+    plot_call,
+    project_from_json,
+    project_to_json,
+    replace_plot_call,
+)
 from origin_uwr.ui.propagation_dialog import PropagationDialog
 
 from .test_python_window import body, run, status, tabs, texts, window  # noqa: F401
@@ -28,6 +34,16 @@ def choose(window, column):
     window.control_panel.y_combo.setCurrentIndex(column)
 
 
+def results(window):
+    return window.plot_tabs.current_panel().results
+
+
+def user_chooses(window, column):
+    combo = window.control_panel.y_combo
+    combo.setCurrentIndex(column)
+    combo.activated.emit(column)
+
+
 def test_series_are_added_fitted_and_written_to_code(window):
     add_columns(window)
     controls = window.control_panel
@@ -42,19 +58,113 @@ def test_series_are_added_fitted_and_written_to_code(window):
     assert len(axes(window).lines) == 2
 
     controls.fit_panel.fit_button.click()
-    assert labels(window) == ["y", "ten", "Linear"]
-    result = window.plot_tabs.current_panel().fit_result
+    assert labels(window) == ["y", "ten", "ten: Linear"]
+    result = results(window)[1]
     assert result.parameters[0] == pytest.approx(10)
-    assert body(window) == "fit(A, [B, C], 'Linear', style='Scatter', series=1)\n"
+    assert body(window) == "fit(A, [B, C], [None, 'Linear'], style='Scatter')\n"
 
     choose(window, 3)
     controls.add_button.click()
-    assert window.plot_tabs.current_panel().fit_result.parameters[0] == pytest.approx(10)
+    assert results(window)[1].parameters[0] == pytest.approx(10)
     assert tabs(window) == ["B, C, D vs A"]
     window.table.enter_text(0, 1, "50")
     assert not window.plot_tabs.current_panel().is_fit_outdated
     window.table.enter_text(0, 0, "5")
     assert window.plot_tabs.current_panel().is_fit_outdated
+
+
+def test_every_series_has_its_own_fit(window):
+    add_columns(window)
+    controls = window.control_panel
+    panel = controls.fit_panel
+    panel.residuals_check.setChecked(True)
+    panel.fit_button.click()
+    choose(window, 2)
+    panel.from_edit.setText("2")
+    controls.y_error_input.set_uncertainty(Uncertainty.constant(0.5))
+    panel.fit_button.click()
+
+    assert tabs(window) == ["B, C vs A"]
+    assert sorted(labels(window)) == ["ten", "ten: Linear", "y", "y: Linear"]
+    assert list(results(window)) == [0, 1]
+    assert results(window)[1].parameters[0] == pytest.approx(10)
+    assert body(window) == (
+        "fit(A, [B, C], 'Linear', style='Line', y_error=[None, 0.5],"
+        " x_range=[None, (2.0, None)], residuals=True)\n"
+    )
+    text = panel.result_view.toPlainText()
+    assert text.index("[y]") < text.index("[ten]")
+
+    user_chooses(window, 1)
+    assert panel.x_range() is None
+    assert controls.y_error_input.uncertainty() is None
+    user_chooses(window, 2)
+    assert panel.x_range() == (2, None)
+    assert controls.y_error_input.uncertainty() == Uncertainty.constant(0.5)
+
+    user_chooses(window, 3)
+    assert panel.x_range() is None
+    assert not panel.remove_button.isEnabled()
+
+    window.table.rename_column(2, "U")
+    assert sorted(labels(window)) == ["U", "U: Linear", "y", "y: Linear"]
+    assert "[U]" in panel.result_view.toPlainText()
+
+
+def test_fit_is_removed_from_one_series(window):
+    add_columns(window)
+    run(window, "fit(A, [B, C])")
+    panel = window.control_panel.fit_panel
+    assert list(results(window)) == [0, 1]
+    user_chooses(window, 2)
+    panel.remove_button.click()
+    assert list(results(window)) == [0]
+    assert labels(window) == ["y", "ten", "y: Linear"]
+    assert not panel.remove_button.isEnabled()
+    user_chooses(window, 1)
+    panel.remove_button.click()
+    assert results(window) == {}
+    assert panel.result_view.toPlainText() == ""
+
+
+def test_script_fits_return_results_and_round_trip(window):
+    add_columns(window)
+    code = (
+        "fit(A, [B, C, D], ['Linear', None, 'Quadratic'],"
+        " x_range=[(1.0, None), None, None])"
+    )
+    run(window, f"r = {code}\nprint(r[0].model.name, r[1], r[2].model.name)")
+    assert status(window) == "Done"
+    assert "Linear None Quadratic" in window.python_window.output.toPlainText()
+    settings = window.plot_tabs.current_panel().settings
+    call = window.plot_code(window.plot_tabs.current_panel(), "B, C, D vs A")
+    window.plot_tabs.close_plot(0)
+    run(window, call)
+    assert window.plot_tabs.current_panel().settings == settings
+
+
+def test_project_with_one_fit_per_plot_still_opens(window):
+    add_columns(window)
+    run(
+        window,
+        "fit(A, [B, C], [None, 'Linear'], x_range=(1, None), residuals=True)",
+    )
+    panel = window.plot_tabs.current_panel()
+    data = json.loads(project_to_json(window.current_project()))
+    data["version"] = 2
+    plot = data["plots"][0]
+    plot["fit"] = plot.pop("fits")[0]
+    del plot["fit"]["series"]
+    for series in plot["settings"]["series"]:
+        del series["fit"]
+    plot["settings"] |= {"fitted": 1, "x_range": [1, None]}
+
+    window.show_project(project_from_json(json.dumps(data)))
+    opened = window.plot_tabs.current_panel()
+    assert opened is not panel
+    assert opened.settings == panel.settings
+    assert list(opened.results) == [1]
+    assert window.control_panel.y_combo.currentIndex() == 2
 
 
 def test_renaming_updates_legend(window):
@@ -75,8 +185,8 @@ def test_script_options_round_trip(window):
     assert status(window) == "Done"
     panel = window.plot_tabs.current_panel()
     assert window.plot_code(panel, "Mine") == (
-        "fit(A, [B, D], 'a * x ** 2 + b', style=['Line', 'Scatter'],"
-        " y_error=[None, 0.5], series=1, x_range=(1.0, None), residuals=True,"
+        "fit(A, [B, D], [None, 'a * x ** 2 + b'], style=['Line', 'Scatter'],"
+        " y_error=[None, 0.5], x_range=(1.0, None), residuals=True,"
         " title='Mine')"
     )
     fit_panel = window.control_panel.fit_panel
@@ -95,6 +205,9 @@ def test_script_options_round_trip(window):
         ("plot([A, B], [B, C, A])", "one value for all series"),
         ("fit(A, [B, C], series=2)", "no series 2"),
         ("fit(A, B, x_range=3)", "two values"),
+        ("fit(A, [B, C], ['Linear'])", "for all series or for each one"),
+        ("fit(A, [B, C], [None, None])", "at least one series"),
+        ("fit(A, [B, A], x_range=[(0, 1), None])", "y: Linear fit needs"),
     ],
 )
 def test_script_errors(window, code, message):

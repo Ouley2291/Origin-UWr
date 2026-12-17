@@ -23,26 +23,27 @@ def plot_call(
     x_error=None,
     y_error=None,
     title=None,
-    series=0,
-    x_range=None,
+    x_ranges=(),
     residuals=False,
 ):
     arguments = [argument_code(x, shared=True), argument_code(y)]
-    if model is not None:
-        arguments.append(repr(model))
+    models = model if isinstance(model, (list, tuple)) else [model]
+    is_fit = any(name is not None for name in models)
+    if is_fit:
+        arguments.append(argument_code(models, repr, shared=True))
     options = [("style", argument_code(style, repr, shared=True))]
     options += [
         (name, argument_code(error, shared=True))
         for name, error in (("x_error", x_error), ("y_error", y_error))
         if argument_code(error, shared=True) != "None"
     ]
-    if model is not None:
-        options += fit_options(series, x_range, residuals)
+    if is_fit:
+        options += fit_options(models, x_ranges, residuals)
     if title is not None and title != default_plot_title(x, y):
         options.append(("title", repr(title)))
 
     arguments += [f"{name}={value}" for name, value in options]
-    return f"{'plot' if model is None else 'fit'}({', '.join(arguments)})"
+    return f"{'fit' if is_fit else 'plot'}({', '.join(arguments)})"
 
 
 def argument_code(value, code=str, shared=False):
@@ -54,12 +55,17 @@ def argument_code(value, code=str, shared=False):
     return f"[{', '.join(items)}]"
 
 
-def fit_options(series, x_range, residuals):
+def fit_options(models, x_ranges, residuals):
     options = []
-    if series:
-        options.append(("series", series))
-    if x_range is not None:
-        options.append(("x_range", tuple(x_range)))
+    used = {
+        x_range
+        for model, x_range in zip(models, x_ranges, strict=False)
+        if model is not None
+    }
+    if len(used) > 1:
+        options.append(("x_range", argument_code(x_ranges, repr)))
+    elif used and used != {None}:
+        options.append(("x_range", used.pop()))
     if residuals:
         options.append(("residuals", True))
     return options

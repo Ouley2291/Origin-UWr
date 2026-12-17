@@ -1,9 +1,12 @@
+from dataclasses import replace
+
 import numpy as np
 
 from ..core import (
     LIBRARIES,
     PLOT_STYLES,
     Dataset,
+    FitSettings,
     FormulaError,
     PlotCodeError,
     PlotSettings,
@@ -250,19 +253,49 @@ class ScriptSession:
         x_error=None,
         y_error=None,
         title=None,
-        series=0,
+        series=None,
         x_range=None,
         residuals=False,
     ):
+        data = self.read_series(x, y, style, x_error, y_error)
+        fits = self.read_fits(model, x_range, series, len(data))
         settings = PlotSettings(
-            self.read_series(x, y, style, x_error, y_error),
-            fitted=series,
-            x_range=self.read_x_range(x_range),
+            tuple(
+                replace(item, fit=item_fit)
+                for item, item_fit in zip(data, fits, strict=True)
+            ),
             residuals=bool(residuals),
         )
-        if series not in range(len(settings.series)):
+        results = self.draw(settings, title)
+        if len(results) == 1:
+            return next(iter(results.values()))
+        return [results.get(index) for index in range(len(data))]
+
+
+    def read_fits(self, model, x_range, series, count):
+        if series is not None and series not in range(count):
             raise ValueError(f"There is no series {series}, the first one is 0")
-        return self.draw(settings, title, find_model(model).name)
+        models = list(model) if isinstance(model, (list, tuple)) else [model] * count
+        ranges = list(x_range) if self.is_range_list(x_range) else [x_range] * count
+        if len(models) != count or len(ranges) != count:
+            raise ValueError("Give one model and x_range for all series or for each one")
+
+        fits = [
+            None
+            if name is None or series not in (None, index)
+            else FitSettings(find_model(name).name, self.read_x_range(limits))
+            for index, (name, limits) in enumerate(zip(models, ranges, strict=True))
+        ]
+        if not any(fits):
+            raise ValueError("Give a model for at least one series")
+        return fits
+
+
+    @staticmethod
+    def is_range_list(x_range):
+        return isinstance(x_range, (list, tuple)) and any(
+            isinstance(item, (list, tuple)) for item in x_range
+        )
 
 
     @staticmethod
@@ -301,15 +334,15 @@ class ScriptSession:
         return tuple(series)
 
 
-    def draw(self, settings, title, model=None):
+    def draw(self, settings, title):
         title = title or default_plot_title(*self.window.letters(settings))
         self.plots.append(title)
 
         panel = self.window.plot_tabs.find_panel(title)
-        if panel is not None and panel.shows(settings, model):
+        if panel is not None and panel.shows(settings):
             self.window.plot_tabs.setCurrentWidget(panel)
-            return panel.fit_result
-        return self.window.draw_plot(settings, model, title)
+            return panel.results
+        return self.window.draw_plot(settings, title)
 
 
     @staticmethod
