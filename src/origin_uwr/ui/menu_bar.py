@@ -9,6 +9,7 @@ class MenuBar(QMenuBar):
     save_requested = Signal()
     save_as_requested = Signal()
     quit_requested = Signal()
+    python_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -35,6 +36,10 @@ class MenuBar(QMenuBar):
         self.save_as_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         self.save_as_action.setStatusTip("Save the table to a new CSV file")
 
+        self.python_action = QAction("&Python window", self)
+        self.python_action.setShortcut(QKeySequence("Ctrl+Shift+P"))
+        self.python_action.setStatusTip("Run Python code on the table and plots")
+
         self.quit_action = QAction("&Quit", self)
         self.quit_action.setShortcut(QKeySequence("Ctrl+Q"))
         self.quit_action.setStatusTip("Close the application")
@@ -55,9 +60,15 @@ class MenuBar(QMenuBar):
         self.edit_menu.addActions(actions)
 
 
+    def add_tools_menu(self):
+        self.tools_menu = self.addMenu("&Tools")
+        self.tools_menu.addAction(self.python_action)
+
+
     def connect_actions(self):
         self.new_action.triggered.connect(self.new_requested)
         self.open_action.triggered.connect(self.open_requested)
         self.save_action.triggered.connect(self.save_requested)
         self.save_as_action.triggered.connect(self.save_as_requested)
+        self.python_action.triggered.connect(self.python_requested)
         self.quit_action.triggered.connect(self.quit_requested)

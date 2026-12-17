@@ -45,3 +45,4 @@ target-version = "py310"
 [tool.ruff.lint.per-file-ignores]
 "src/origin_uwr/core/plot_code.py" = ["S102", "S307"]
 "src/origin_uwr/core/formulas.py" = ["S307"]
+"src/origin_uwr/core/script.py" = ["S102", "S307"]

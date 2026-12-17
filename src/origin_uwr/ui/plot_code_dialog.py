@@ -19,12 +19,12 @@ LINKED_HINT = (
     "Each table column is a variable: A, B, C…\n"
     "Change the arrays and click Run to update the table. "
     "Add a line like C = A * B to calculate a new column.\n"
-    "Also available: fig, ax, np, theme"
+    "Also available: fig, ax, theme, np, math, scipy"
 )
 UNLINKED_HINT = (
     "This plot uses data from a previous table, "
     "so changes here do not affect the current one.\n"
-    "Also available: fig, ax, np, theme"
+    "Also available: fig, ax, theme, np, math, scipy"
 )
 
 
@@ -151,7 +151,7 @@ class PlotCodeDialog(QDialog):
         if local:
             lines.append(
                 f"Only in this plot: {', '.join(local)} "
-                "(a column formula can use only column letters, numbers and np)"
+                "(a column formula can use only columns, numbers and libraries)"
             )
         return "\n".join(lines)
 

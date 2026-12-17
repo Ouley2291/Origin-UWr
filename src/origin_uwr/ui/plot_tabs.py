@@ -52,6 +52,16 @@ class PlotTabs(QTabWidget):
         self.setCurrentIndex(index)
 
 
+    def select_or_add(self, title):
+        for index in range(self.count()):
+            if self.tabText(index) == title:
+                self.setCurrentIndex(index)
+                return
+        if not self.current_panel().is_empty:
+            self.add_plot()
+        self.setTabText(self.currentIndex(), title)
+
+
     def next_title(self):
         used = {self.tabText(i) for i in range(self.count())}
         number = 1

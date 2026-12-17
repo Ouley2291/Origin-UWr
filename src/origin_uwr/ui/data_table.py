@@ -22,15 +22,21 @@ from ..core import (
     FormulaError,
     align_columns,
     calculate,
-    calculate_all,
-    calculation_order,
+    calculate_cell,
+    calculate_sheet,
+    cell_key,
     column_index,
     column_letter,
+    evaluate_formula,
+    extend_columns,
     formula_inputs,
     from_clipboard_text,
+    is_constant_entry,
     normalize_formula,
     number_text,
+    parse_entry,
     parse_number,
+    split_key,
     to_clipboard_text,
     with_inputs,
 )
@@ -41,8 +47,10 @@ DEFAULT_ROWS = 100
 DEFAULT_COLUMNS = 52
 CURRENT_CELL_BORDER = 2
 MAX_HEADER_FORMULA = 20
+MAX_ROWS = 1_000_000
+ERROR_TEXT = "#ERROR"
 FORMULA_HELP = (
-    "Use column letters and np, for example: A * B or np.sqrt(A)\n"
+    "Use column letters and libraries, for example: A * B or np.sqrt(A)\n"
     "Leave it empty to remove the formula and keep the values."
 )
 
@@ -70,12 +78,23 @@ class CellDelegate(QStyledItemDelegate):
 
 
     def setModelData(self, editor, model, index):
-        old = index.data() or ""
-        new = editor.text()
-        if new != old:
-            self.table.apply_changes(
-                [(index.row(), index.column(), old, new)], "Edit cell"
-            )
+        if not self.table.is_new_entry(
+            index.row(), index.column(), editor.text(), self.editor_text(index)
+        ):
+            return
+        try:
+            self.table.enter_text(index.row(), index.column(), editor.text())
+        except FormulaError as error:
+            QMessageBox.warning(self.table, "Formula", str(error))
+
+
+    def setEditorData(self, editor, index):
+        editor.setText(self.editor_text(index))
+
+
+    def editor_text(self, index):
+        text = self.table.entry_text(index.row(), index.column())
+        return text if text.startswith("=") else index.data() or ""
 
 
     @staticmethod
@@ -90,6 +109,7 @@ class CellDelegate(QStyledItemDelegate):
 class DataTable(QTableWidget):
     columns_changed = Signal()
     data_changed = Signal()
+    table_replaced = Signal()
 
     def __init__(self, rows=DEFAULT_ROWS, columns=DEFAULT_COLUMNS, parent=None):
         super().__init__(parent)
@@ -160,6 +180,8 @@ class DataTable(QTableWidget):
         self.update_row_numbers()
         self.fill_cells(dataset.rows)
         self.fit_column_widths()
+        self.setCurrentCell(0, 0)
+        self.table_replaced.emit()
 
 
     def fit_column_widths(self):
@@ -174,6 +196,8 @@ class DataTable(QTableWidget):
         labels = [self.header_label(i) for i in range(self.columnCount())]
         self.setHorizontalHeaderLabels(labels)
         for name, formula in self.formulas.items():
+            if split_key(name)[1] is not None:
+                continue
             item = self.horizontalHeaderItem(column_index(name))
             if item is not None:
                 item.setToolTip(f"{name} = {formula}")
@@ -241,36 +265,91 @@ class DataTable(QTableWidget):
 
     def write_columns(self, columns, new_formulas=None, text="Edit plot code"):
         new_formulas = new_formulas or {}
-        formulas = {
-            name: formula
-            for name, formula in self.formulas.items()
-            if name not in columns
-        }
-        formulas.update(new_formulas)
-
         changes = []
         for name, values in columns.items():
             changes += self.column_changes(column_index(name), values)
 
-        calculated = self.preview_formulas(columns, new_formulas, formulas)
-        for name, values in calculated.items():
-            changes += self.column_changes(column_index(name), values, False)
+        formulas = self.formulas_after_edit(changes)
+        for name in columns:
+            formulas.pop(name, None)
+        for key, formula in new_formulas.items():
+            formulas = self.add_formula(formulas, key, formula)
 
-        lengths = [len(values) for values in (columns | calculated).values()]
+        self.check_formulas(formulas, new_formulas, columns)
+        changes += self.cleared_cells(new_formulas, changes)
+        lengths = [len(values) for values in columns.values()]
+        lengths += [(split_key(key)[1] or 0) + 1 for key in new_formulas]
         rows = max([self.rowCount(), *lengths])
         self.apply_changes(changes, text, (rows, self.columnCount()), formulas)
 
 
-    def preview_formulas(self, columns, new_formulas, formulas):
-        names = with_inputs(new_formulas, formulas)
-        needed = {name: formulas[name] for name in names if name in formulas}
-        values = calculate_all(needed, {**self.numeric_columns(names), **columns})
-        return {name: values[name] for name in new_formulas}
+    @staticmethod
+    def add_formula(formulas, key, formula):
+        name, row = split_key(key)
+        if row is None:
+            kept = {k: v for k, v in formulas.items() if split_key(k)[0] != name}
+        else:
+            kept = {k: v for k, v in formulas.items() if k != name}
+        return {**kept, key: formula}
 
 
-    def column_changes(self, column, values, keep_text=True):
+    def check_formulas(self, formulas, new_formulas, columns):
+        if not new_formulas:
+            return
+        last_row = max((split_key(key)[1] or 0) for key in new_formulas)
+        data = self.formula_data(formulas, columns, last_row + 1)
+        results = calculate_sheet(formulas, data)
+        for key in new_formulas:
+            if isinstance(results[key], FormulaError):
+                raise results[key]
+
+
+    def formula_data(self, formulas, columns=None, row_count=0):
+        columns = columns or {}
+        names = {split_key(key)[0] for key in formulas}
+        for formula in formulas.values():
+            names |= formula_inputs(formula)
+
+        data = {}
+        for name in names:
+            index = column_index(name)
+            if index >= self.columnCount():
+                continue
+            values = columns.get(name)
+            if values is None:
+                values = [parse_number(text) for text in self.column_texts(index)]
+            data[name] = np.array(values, dtype=float)
+
+        longest = max([self.rowCount(), row_count, *map(len, data.values())])
+        return extend_columns(data, longest)
+
+
+    def cleared_cells(self, formulas, changes):
+        changed = {(row, column) for row, column, _, _ in changes}
+        return [
+            (row, column, self.cell_text(row, column), "")
+            for row, column in self.formula_cells(formulas)
+            if (row, column) not in changed and self.cell_text(row, column)
+        ]
+
+
+    def formula_cells(self, keys):
+        for key in keys:
+            name, row = split_key(key)
+            rows = range(self.rowCount()) if row is None else [row]
+            for number in rows:
+                yield number, column_index(name)
+
+
+    def clear_formula_cells(self, keys):
+        for row, column in self.formula_cells(keys):
+            self.set_cell_text(row, column, "")
+
+
+    def column_changes(self, column, values, keep_text=True, decimal_comma=None):
         texts = self.column_texts(column)
-        decimal_comma = any("," in text for text in texts)
+        if decimal_comma is None:
+            decimal_comma = any("," in text for text in texts)
         count = max(len(texts), len(values))
 
         changes = []
@@ -293,20 +372,39 @@ class DataTable(QTableWidget):
 
 
     def recalculate(self):
-        for name in calculation_order(self.formulas):
-            formula = self.formulas[name]
-            try:
-                values = calculate(
-                    formula, self.numeric_columns(formula_inputs(formula))
-                )
-            except FormulaError:
-                values = np.array([])
-            self.show_calculated(column_index(name), values[: self.rowCount()])
+        if not self.formulas:
+            return
+        results = calculate_sheet(self.formulas, self.formula_data(self.formulas))
+        commas = {}
+        for key, result in results.items():
+            name, row = split_key(key)
+            names = {name, *formula_inputs(self.formulas[key])}
+            for source in names - commas.keys():
+                commas[source] = self.uses_decimal_comma(source)
+            decimal_comma = any(commas[source] for source in names)
+            self.show_result(column_index(name), row, result, decimal_comma)
 
 
-    def show_calculated(self, column, values):
-        for row, _, _, text in self.column_changes(column, values, False):
+    def uses_decimal_comma(self, name):
+        index = column_index(name)
+        return index < self.columnCount() and any(
+            "," in text for text in self.column_texts(index)
+        )
+
+
+    def show_result(self, column, row, result, decimal_comma):
+        failed = isinstance(result, FormulaError)
+        if row is not None:
+            text = ERROR_TEXT if failed else number_text(result, decimal_comma)
             self.set_cell_text(row, column, text)
+            return
+
+        values = [] if failed else result
+        if len(values) > self.rowCount():
+            self.resize_grid(len(values), self.columnCount())
+        changes = self.column_changes(column, values, False, decimal_comma)
+        for changed_row, _, _, text in changes:
+            self.set_cell_text(changed_row, column, text)
 
 
     def edit_current_formula(self):
@@ -417,7 +515,65 @@ class DataTable(QTableWidget):
 
     def formulas_after_edit(self, changes):
         edited = {column_letter(column) for _, column, _, _ in changes}
+        edited |= {
+            cell_key(column_letter(column), row) for row, column, _, _ in changes
+        }
         return {k: v for k, v in self.formulas.items() if k not in edited}
+
+
+    def entry_text(self, row, column):
+        name = column_letter(column)
+        if name in self.formulas:
+            return f"{name} = {self.formulas[name]}"
+        formula = self.formulas.get(cell_key(name, row))
+        return f"= {formula}" if formula else self.cell_text(row, column)
+
+
+    def is_new_entry(self, row, column, text, shown_text):
+        if text != shown_text:
+            return True
+        name = column_letter(column)
+        has_formula = name in self.formulas or cell_key(name, row) in self.formulas
+        return not has_formula and parse_entry(text)[1] is not None
+
+
+    def enter_text(self, row, column, text):
+        target, formula = parse_entry(text)
+        if formula is None:
+            self.enter_value(row, column, text)
+        else:
+            self.enter_formula(target or cell_key(column_letter(column), row), formula)
+
+
+    def enter_value(self, row, column, text):
+        changes = [(row, column, self.cell_text(row, column), text)]
+        real_changes = [change for change in changes if change[2] != change[3]]
+        formulas = self.formulas_after_edit(real_changes)
+        formulas.pop(cell_key(column_letter(column), row), None)
+        rows = max(self.rowCount(), row + 1)
+        self.apply_changes(
+            changes, "Edit cell", (rows, self.columnCount()), formulas
+        )
+
+
+    def enter_formula(self, key, formula):
+        name, row = split_key(key)
+        if column_index(name) >= self.columnCount():
+            raise FormulaError(f"There is no column {name}")
+        if row is None:
+            self.set_formula(name, formula)
+            return
+        if row >= MAX_ROWS:
+            raise FormulaError(f"Row {row} is too far, the limit is {MAX_ROWS - 1}")
+        if not is_constant_entry(formula):
+            self.write_columns({}, {key: formula}, "Set cell formula")
+            return
+        value = evaluate_formula(formula, {})
+        if not isinstance(value, str):
+            value = number_text(
+                calculate_cell(formula, {}), self.uses_decimal_comma(name)
+            )
+        self.enter_value(row, column_index(name), value)
 
 
     def keyPressEvent(self, event):
@@ -440,7 +596,12 @@ class DataTable(QTableWidget):
             (item.row(), item.column(), item.text(), "")
             for item in self.selectedItems()
         ]
-        self.apply_changes(changes, text)
+        formulas = self.formulas_after_edit(
+            [change for change in changes if change[2]]
+        )
+        for index in self.selectedIndexes():
+            formulas.pop(cell_key(column_letter(index.column()), index.row()), None)
+        self.apply_changes(changes, text, formulas=formulas)
 
 
     def selection_bounds(self):

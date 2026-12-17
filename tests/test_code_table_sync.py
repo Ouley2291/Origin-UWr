@@ -317,3 +317,14 @@ def test_new_table_forgets_formulas(window, monkeypatch):
     window.new_table()
     assert window.table.formulas == {}
     assert header(window, 3) == "D"
+
+
+def test_libraries_in_plot_code(window, tmp_path):
+    add_line(window, "D = scipy.special.erf(A) * math.pi")
+    assert window.table.formulas == {"D": "scipy.special.erf(A) * math.pi"}
+    script = panel(window).canvas.script(dialog(window).editor.toPlainText())
+    assert script.startswith("import math\nimport scipy\n")
+
+
+def test_unfinished_code_can_be_saved_as_script(window):
+    assert "ax.plot(" in panel(window).canvas.script("ax.plot(")

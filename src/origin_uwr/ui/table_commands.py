@@ -31,6 +31,8 @@ class CellChangeCommand(QUndoCommand):
 
 
     def undo(self):
+        added = self.formulas_after.keys() - self.formulas_before.keys()
+        self.table.clear_formula_cells(added)
         self.table.set_formulas(self.formulas_before)
         self.table.write_cells(
             [(row, column, old) for row, column, old, _ in self.changes]

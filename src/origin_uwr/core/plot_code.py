@@ -13,6 +13,7 @@ from .formulas import (
     expression_names,
     is_column_name,
 )
+from .libraries import LIBRARIES, import_lines
 
 CODE_NAME = "<plot code>"
 LINE_WIDTH = 88
@@ -317,7 +318,7 @@ def statement_lines(tree, nodes):
 def evaluate(node):
     expression = compile(ast.Expression(node.value), CODE_NAME, "eval")
     try:
-        values = np.array(eval(expression, {"np": np}), dtype=float)
+        values = np.array(eval(expression, dict(LIBRARIES)), dtype=float)
     except Exception as error:
         raise PlotCodeError(describe(error), node.lineno) from error
     if values.ndim != 1:
@@ -353,7 +354,7 @@ def stored_names(tree):
 
 
 def run_plot_code(code, figure, axes, theme, columns=None):
-    variables = {"np": np, "fig": figure, "ax": axes, "theme": theme}
+    variables = {**LIBRARIES, "fig": figure, "ax": axes, "theme": theme}
     for name, values in (columns or {}).items():
         variables[name] = values.copy()
 
@@ -382,7 +383,7 @@ def error_line(error):
 
 def standalone_script(code, rc, theme_values):
     parts = [
-        SCRIPT_IMPORTS,
+        import_lines(code) + SCRIPT_IMPORTS,
         f"plt.rcParams.update({dict_code(rc)})\n",
         f"theme = SimpleNamespace(**{dict_code(theme_values)})\n",
         "fig, ax = plt.subplots(layout='constrained')\n",

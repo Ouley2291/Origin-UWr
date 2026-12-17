@@ -80,7 +80,7 @@ QWidget {{
     font-family: "{ui_family}";
     font-size: {FONT_SIZE}pt;
 }}
-QPlainTextEdit {{
+QPlainTextEdit, QLineEdit#formulaEdit {{
     font-family: "{mono_family}";
 }}
 """

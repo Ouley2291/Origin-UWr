@@ -9,14 +9,18 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QScrollArea,
     QSplitter,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..core import MODELS, fit, read_csv, write_csv
 from .control_panel import ControlPanel
 from .data_table import DataTable
+from .formula_bar import FormulaBar
 from .menu_bar import MenuBar
 from .plot_area import MINIMIZED_WIDTH, PlotArea
 from .plot_themes import ThemeLibrary
+from .python_window import PythonWindow
 
 CSV_FILTER = "CSV files (*.csv);;All files (*)"
 
@@ -27,10 +31,12 @@ class MainWindow(QMainWindow):
         self.resize(1500, 850)
         self.current_path = None
         self.current_delimiter = ","
+        self.python_window = None
 
         self.create_menu_bar()
         self.create_central_widget()
         self.menu_bar.add_edit_menu(self.table.actions())
+        self.menu_bar.add_tools_menu()
         self.connect_signals()
         self.refresh_columns()
         self.mark_saved()
@@ -45,19 +51,30 @@ class MainWindow(QMainWindow):
 
     def create_central_widget(self):
         self.table = DataTable()
+        self.formula_bar = FormulaBar(self.table)
         self.theme_library = ThemeLibrary(parent=self)
         self.plot_area = PlotArea(self.theme_library, self.table)
         self.plot_tabs = self.plot_area.tabs
         self.control_panel = ControlPanel(self.theme_library)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.addWidget(self.table)
+        self.splitter.addWidget(self.create_table_area())
         self.splitter.addWidget(self.plot_area)
         self.splitter.addWidget(self.wrap_in_scroll_area(self.control_panel))
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setCollapsible(1, False)
         self.splitter.setSizes([480, 680, 340])
         self.setCentralWidget(self.splitter)
+
+
+    def create_table_area(self):
+        area = QWidget()
+        layout = QVBoxLayout(area)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(self.formula_bar)
+        layout.addWidget(self.table, stretch=1)
+        return area
 
 
     @staticmethod
@@ -75,6 +92,7 @@ class MainWindow(QMainWindow):
         self.menu_bar.open_requested.connect(self.open_file)
         self.menu_bar.save_requested.connect(self.save_file)
         self.menu_bar.save_as_requested.connect(self.save_file_as)
+        self.menu_bar.python_requested.connect(self.open_python_window)
         self.menu_bar.quit_requested.connect(self.close)
         self.table.undo_stack.cleanChanged.connect(self.on_clean_changed)
         self.table.columns_changed.connect(self.refresh_columns)
@@ -86,6 +104,14 @@ class MainWindow(QMainWindow):
         self.plot_tabs.columns_changed.connect(self.update_fit_state)
         self.plot_tabs.plot_selected.connect(self.show_plot_controls)
         self.plot_area.minimized_changed.connect(self.resize_plot_area)
+
+
+    def open_python_window(self):
+        if self.python_window is None:
+            self.python_window = PythonWindow(self, self.theme_library.settings)
+        self.python_window.show()
+        self.python_window.raise_()
+        self.python_window.activateWindow()
 
 
     def refresh_columns(self):
@@ -235,39 +261,49 @@ class MainWindow(QMainWindow):
 
     def plot_columns(self, settings):
         try:
-            points, data = self.read_data(settings)
+            self.draw_plot(settings)
         except ValueError as error:
             QMessageBox.warning(self, "Plot", str(error))
-            return
-
-        if not self.confirm_replace_code():
-            return
-        self.plot_area.restore()
-        self.plot_tabs.current_panel().show_plot(data, settings)
-        self.control_panel.clear_result()
-        self.statusBar().showMessage(f"Plotted {points.point_count} points")
 
 
     def fit_columns(self, settings, model_name):
         try:
-            points, data = self.read_data(settings)
-            result = fit(
-                MODELS[model_name],
-                points.x,
-                points.y,
-                points.y_errors,
-                points.x_errors,
-            )
+            self.draw_plot(settings, model_name)
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
-            return
 
+
+    def draw_plot(self, settings, model_name=None, title=None):
+        points, data = self.read_data(settings)
+        result = self.fit_points(points, model_name) if model_name else None
+
+        if title:
+            self.plot_tabs.select_or_add(title)
         if not self.confirm_replace_code():
-            return
+            return result
+
         self.plot_area.restore()
-        self.plot_tabs.current_panel().show_fit(data, result, settings)
-        self.control_panel.show_fit_result(result)
-        self.statusBar().showMessage(self.fit_status(model_name, result))
+        panel = self.plot_tabs.current_panel()
+        if result is None:
+            panel.show_plot(data, settings)
+            status = f"Plotted {points.point_count} points"
+        else:
+            panel.show_fit(data, result, settings)
+            status = self.fit_status(model_name, result)
+        self.show_plot_controls(panel)
+        self.statusBar().showMessage(status)
+        return result
+
+
+    @staticmethod
+    def fit_points(points, model_name):
+        return fit(
+            MODELS[model_name],
+            points.x,
+            points.y,
+            points.y_errors,
+            points.x_errors,
+        )
 
 
     def confirm_replace_code(self):
