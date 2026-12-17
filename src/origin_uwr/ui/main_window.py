@@ -31,12 +31,11 @@ class MainWindow(QMainWindow):
         self.resize(1500, 850)
         self.current_path = None
         self.current_delimiter = ","
-        self.python_window = None
 
         self.create_menu_bar()
         self.create_central_widget()
         self.menu_bar.add_edit_menu(self.table.actions())
-        self.menu_bar.add_tools_menu()
+        self.python_window = PythonWindow(self)
         self.connect_signals()
         self.refresh_columns()
         self.mark_saved()
@@ -107,8 +106,6 @@ class MainWindow(QMainWindow):
 
 
     def open_python_window(self):
-        if self.python_window is None:
-            self.python_window = PythonWindow(self, self.theme_library.settings)
         self.python_window.show()
         self.python_window.raise_()
         self.python_window.activateWindow()
@@ -158,13 +155,16 @@ class MainWindow(QMainWindow):
 
 
     def confirm_discard_changes(self):
-        if not self.isWindowModified():
+        has_unsaved_script = (
+            self.current_path is None and self.python_window.has_script
+        )
+        if not self.isWindowModified() and not has_unsaved_script:
             return True
 
         answer = QMessageBox.question(
             self,
             "Unsaved changes",
-            "The table has unsaved changes. Do you want to save them?",
+            "This project has unsaved changes. Do you want to save them?",
             QMessageBox.StandardButton.Save
             | QMessageBox.StandardButton.Discard
             | QMessageBox.StandardButton.Cancel,
@@ -177,6 +177,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self.confirm_discard_changes():
+            self.python_window.store_project(self.current_path)
             event.accept()
         else:
             event.ignore()
@@ -186,8 +187,10 @@ class MainWindow(QMainWindow):
         if not self.confirm_discard_changes():
             return
 
+        self.python_window.store_project(self.current_path)
         self.table.reset_table()
         self.current_path = None
+        self.python_window.load_project(None)
         self.current_delimiter = ","
         self.refresh_columns()
         self.plot_tabs.start_new_data()
@@ -213,8 +216,10 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Loading failed")
             return
 
+        self.python_window.store_project(self.current_path)
         self.table.show_dataset(dataset)
         self.current_path = path
+        self.python_window.load_project(path)
         self.current_delimiter = dataset.delimiter
         self.refresh_columns()
         self.plot_tabs.start_new_data()
@@ -254,6 +259,7 @@ class MainWindow(QMainWindow):
             return False
 
         self.current_path = path
+        self.python_window.store_project(path)
         self.mark_saved()
         self.statusBar().showMessage(f"Saved {dataset.row_count} rows to {path}")
         return True

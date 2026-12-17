@@ -3,7 +3,9 @@ import numpy as np
 from ..core import (
     LIBRARIES,
     MODELS,
+    FormulaError,
     PlotCodeError,
+    ScriptResult,
     ScriptVariables,
     Uncertainty,
     align_columns,
@@ -14,10 +16,15 @@ from ..core import (
     normalize_formula,
     round_significant,
     run_script,
+    same_columns,
+    sort_names,
     split_key,
+    split_script,
 )
 from .control_panel import PlotSettings
 from .plot_canvas import PLOT_STYLES
+
+PREVIEW_LENGTH = 20
 
 
 class ScriptSession:
@@ -29,25 +36,80 @@ class ScriptSession:
         )
         self.saved = {}
         self.has_changes = False
+        self.body = ""
+        self.changed_names = set()
+        self.plots = []
 
 
-    def run(self, code):
+    @property
+    def messages(self):
+        lines = []
+        for name in sort_names(self.changed_names):
+            if name in self.table.formulas:
+                lines.append(f"[formula] {name} = {self.table.formulas[name]}")
+            elif split_key(name)[1] is None:
+                values = align_columns(self.table.numeric_columns([name]))[name]
+                shown = np.array2string(values, threshold=PREVIEW_LENGTH)
+                lines.append(f"[table] {name} = {shown}")
+        return lines + [f"[plot] {title}" for title in self.plots]
+
+
+    def run(self, code, names=()):
+        result = None
         try:
-            self.load_columns(self.used_columns(code))
-            result = run_script(code, self.variables)
+            parts = split_script(
+                code, names, self.table.formulas, self.table.numeric_columns
+            )
+            self.body = parts.body
+            self.save_project_data(parts)
+            self.load_columns(
+                column_references(parts.runnable, self.existing_columns())
+            )
+            result = run_script(parts.runnable, self.variables)
             if result.error is None:
                 self.save_columns()
+        except PlotCodeError as error:
+            result = ScriptResult("", error)
+        except FormulaError as error:
+            result = ScriptResult("", PlotCodeError(str(error)))
         finally:
-            if self.has_changes:
-                self.table.undo_stack.endMacro()
+            self.finish_changes(result is not None and result.error is None)
         return result
 
 
-    def used_columns(self, code):
-        try:
-            return column_references(code, self.existing_columns())
-        except PlotCodeError:
-            return []
+    def finish_changes(self, succeeded):
+        if not self.has_changes:
+            return
+        stack = self.table.undo_stack
+        stack.endMacro()
+        if not succeeded:
+            stack.undo()
+            stack.command(stack.index()).setObsolete(True)
+            stack.redo()
+
+
+    def save_project_data(self, parts):
+        columns = {
+            name: values
+            for name, values in parts.columns.items()
+            if not self.is_in_table(name, values)
+        }
+        formulas = {
+            key: formula
+            for key, formula in parts.formulas.items()
+            if self.table.formulas.get(key) != formula or split_key(key)[0] in columns
+        }
+        if columns or formulas:
+            self.start_changes()
+            self.table.write_columns(columns, formulas, "Run Python")
+            self.changed_names |= columns.keys() | formulas.keys()
+
+
+    def is_in_table(self, name, values):
+        current = self.table.numeric_columns([name])
+        return name not in self.table.formulas and same_columns(
+            align_columns({name: current[name]}), align_columns({name: values})
+        )
 
 
     def existing_columns(self):
@@ -77,6 +139,7 @@ class ScriptSession:
             name: self.round_changes(name, values) for name, values in columns.items()
         }
         self.table.write_columns(rounded, text="Run Python")
+        self.changed_names |= columns.keys()
         self.saved.update({name: values.copy() for name, values in columns.items()})
 
 
@@ -90,8 +153,9 @@ class ScriptSession:
 
 
     def is_saved(self, name, values):
-        return name in self.saved and np.array_equal(
-            self.saved[name], values, equal_nan=True
+        return name in self.saved and any(
+            np.array_equal(self.saved[name], version, equal_nan=True)
+            for version in (values, round_significant(values))
         )
 
 
@@ -111,6 +175,7 @@ class ScriptSession:
             self.table.set_formula(name, text)
         else:
             self.table.enter_formula(target, normalize_formula(text))
+        self.changed_names.add(str(target))
         self.load_columns([name])
 
 
@@ -143,7 +208,10 @@ class ScriptSession:
             style=style,
         )
         names = [column_letter(i) for i in (settings.y_column, settings.x_column)]
-        return self.window.draw_plot(settings, model, title or " vs ".join(names))
+        title = title or " vs ".join(names)
+        result = self.window.draw_plot(settings, model, title)
+        self.plots.append(title)
+        return result
 
 
     @staticmethod

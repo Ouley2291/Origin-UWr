@@ -1,5 +1,6 @@
 import pytest
 from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from origin_uwr.core import Dataset
 from origin_uwr.ui import MainWindow
@@ -15,17 +16,20 @@ def window(qapp, tmp_path):
     window.table.show_dataset(Dataset(["x", "y"], rows))
     window.refresh_columns()
     window.show()
+    window.python_window.load_project(None)
     window.menu_bar.python_action.trigger()
     yield window
+    window.python_window.editor.clear()
     window.table.undo_stack.setClean()
     window.close()
 
 
 def run(window, code):
     python = window.python_window
-    python.editor.set_code(code)
+    python.editor.set_code(python.project_text + code)
     python.run_button.click()
-    return python.output.toPlainText().strip()
+    lines = python.output.toPlainText().splitlines()
+    return "\n".join(line for line in lines if not line.startswith("["))
 
 
 def status(window):
@@ -59,7 +63,8 @@ def test_changes_are_saved_as_one_undo_step(window):
 
 def test_error_shows_line_and_changes_nothing(window):
     assert run(window, "A[0] = 5\nprint('before')\nboom") == "before"
-    assert status(window).startswith("Line 3: NameError")
+    assert status(window).startswith("Line 6: NameError")
+    assert "[error] Line 6" in window.python_window.output.toPlainText()
     assert texts(window, 0)[0] == "1"
 
     run(window, "x = (")
@@ -103,12 +108,117 @@ def test_script_sets_formulas(window):
 def test_helpful_errors(window, code, message):
     run(window, code)
     assert message in status(window)
-    assert status(window).startswith("Line 1")
+    assert status(window).startswith("Line 4")
 
 
-def test_script_is_remembered(window):
-    run(window, "A.max()")
-    assert window.theme_library.settings.value("python/script") == "A.max()"
+def code(window):
+    return window.python_window.editor.toPlainText()
+
+
+def test_code_starts_with_project_data_and_follows_table(window):
+    python = window.python_window
+    assert code(window) == (
+        "A = np.array([1.0, 2.0, 3.0, 4.0])\nB = np.array([3.0, 5.0, 7.0, 9.0])\n\n"
+    )
+    python.editor.set_code(code(window) + "print(A.sum())  # mine")
+
+    window.table.enter_text(0, 0, "10")
+    window.table.enter_text(0, 2, "A[0] * 2")
+    window.table.set_formula("D", "A * B")
+    assert code(window) == (
+        "A = np.array([10.0, 2.0, 3.0, 4.0])\nB = np.array([3.0, 5.0, 7.0, 9.0])\n"
+        "C = np.array([20.0])\nD = A * B\nC[0] = A[0] * 2\n\nprint(A.sum())  # mine"
+    )
+    python.run_button.click()
+    assert python.output.toPlainText() == "19.0"
+    assert window.table.formulas == {"C[0]": "A[0] * 2", "D": "A * B"}
+
+
+def test_hidden_window_catches_up_when_shown(window):
+    window.python_window.hide()
+    window.table.enter_text(0, 0, "10")
+    window.menu_bar.python_action.trigger()
+    assert "A = np.array([10.0" in code(window)
+
+
+def test_editing_project_data_updates_table_and_keeps_formulas(window):
+    window.table.set_formula("C", "A * B")
+    editor = window.python_window.editor
+    editor.set_code(code(window).replace("[1.0, 2.0", "[5, 2.0") + "A[1] = 0")
+    window.python_window.run_button.click()
+    assert texts(window, 0) == ["5", "0", "3", "4"]
+    assert texts(window, 2) == ["15", "0", "21", "36"]
+    assert window.table.formulas == {"C": "A * B"}
+    assert code(window).startswith("A = np.array([5.0, 0.0, 3.0, 4.0])")
+    assert code(window).endswith("\n\nA[1] = 0")
+
+    window.table.undo_stack.undo()
+    assert texts(window, 0) == ["1", "2", "3", "4"]
+
+
+def test_editing_formula_line_changes_formula(window):
+    window.table.set_formula("C", "A * B")
+    editor = window.python_window.editor
+    editor.set_code(code(window).replace("A * B", "A + B"))
+    window.python_window.run_button.click()
+    assert window.table.formulas == {"C": "A + B"}
+    assert texts(window, 2) == ["4", "7", "10", "13"]
+
+
+def test_first_lines_become_formulas_also_below_imports(window):
+    run(window, "import json\nC = A * B\nprint(C[0])\nD = A * 2")
+    assert window.table.formulas == {"C": "A * B"}
+    assert texts(window, 3) == ["2", "4", "6", "8"]
+    assert "C = A * B\n\nimport json" in code(window)
+
+
+def test_output_lists_changes(window):
+    run(window, "A[0] = 5")
+    output = window.python_window.output
+    assert output.toPlainText() == "[table] A = [5. 2. 3. 4.]"
+    run(window, "x = 1")
+    assert "Nothing was printed" in output.toPlainText()
+
+
+def test_error_after_plot_restores_table(window):
+    run(window, "A[0] = 5\nplot(A, B)\nboom")
+    assert texts(window, 0)[0] == "1"
+    assert window.table.undo_stack.isClean()
+    assert not window.table.undo_stack.canRedo()
+    assert code(window).endswith("boom")
+
+
+def test_every_project_has_its_own_code(window, tmp_path, monkeypatch):
+    run(window, "print('first')")
+    window.write_to(str(tmp_path / "first.csv"))
+
+    window.new_table()
+    assert code(window) == ""
+    run(window, "A[0] = 1")
+    window.write_to(str(tmp_path / "second.csv"))
+
+    for name, ending in (("first", "print('first')"), ("second", "A[0] = 1")):
+        path = str(tmp_path / f"{name}.csv")
+        monkeypatch.setattr(
+            QFileDialog, "getOpenFileName", lambda *args, path=path: (path, "")
+        )
+        window.open_file()
+        assert code(window).startswith("A = np.array([1.0")
+        assert code(window).endswith(ending)
+
+
+def test_unsaved_script_is_not_lost_silently(window, monkeypatch):
+    questions = []
+
+    def ask(*args):
+        questions.append(args)
+        return QMessageBox.StandardButton.Cancel
+
+    monkeypatch.setattr(QMessageBox, "question", ask)
+    run(window, "print(1)")
+    window.new_table()
+    assert len(questions) == 1
+    assert code(window).endswith("print(1)")
 
 
 def test_only_changed_values_are_rounded(window):

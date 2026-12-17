@@ -43,6 +43,7 @@ from .plot_code import (
     standalone_script,
 )
 from .script import ScriptResult, run_script
+from .script_code import project_code, remove_project_lines, split_script
 from .script_column import ScriptColumn, ScriptVariables
 from .uncertainty import Uncertainty
 
@@ -84,8 +85,10 @@ __all__ = [
     "number_text",
     "parse_entry",
     "parse_number",
+    "project_code",
     "read_csv",
     "remove_column_lines",
+    "remove_project_lines",
     "round_significant",
     "run_plot_code",
     "run_script",
@@ -93,6 +96,7 @@ __all__ = [
     "sort_names",
     "split_key",
     "split_plot_code",
+    "split_script",
     "standalone_script",
     "to_clipboard_text",
     "with_inputs",

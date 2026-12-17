@@ -263,6 +263,20 @@ class DataTable(QTableWidget):
         return align_columns(columns)
 
 
+    def filled_columns(self):
+        columns = {}
+        for index in range(self.columnCount()):
+            texts = self.column_texts(index)
+            if not any(texts):
+                continue
+            name = column_letter(index)
+            values = np.array([parse_number(text) for text in texts], dtype=float)
+            aligned = align_columns({name: values})[name]
+            if len(aligned):
+                columns[name] = aligned
+        return columns
+
+
     def write_columns(self, columns, new_formulas=None, text="Edit plot code"):
         new_formulas = new_formulas or {}
         changes = []

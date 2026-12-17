@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -14,38 +15,50 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..core import PlotCodeError, project_code, remove_project_lines
 from .code_editor import CodeEditor
 from .script_session import ScriptSession
 from .theme import ERROR, MUTED_TEXT
 
-SCRIPT_KEY = "python/script"
+SCRIPTS_KEY = "python/scripts"
 SCRIPT_FILTER = "Python script (*.py);;All files (*)"
 HINT = (
-    "Columns are arrays: A, B, C… Changes are saved to the table after Run.\n"
+    "The data of this project is at the top and follows the table. "
+    "Write your code below it and click Run.\n"
     "plot(A, B)   fit(A, B, 'Linear')   formula('C', 'A * B')   print()\n"
     "Ready to use: np, math, scipy, statistics, random. Others need import."
 )
 EXAMPLE = """\
-C = A * B
-A[0] = 5
-plot(A, C, style='Line', title='Power')
-result = fit(A, B, 'Linear')
-print(result.summary())
+for i in range(10):
+    A[i] = i
+    B[i] = 2 * i + 1
+
+plot(A, B, style='Line', title='My plot')
+print(B.mean())
 """
+NO_OUTPUT = "Done. Nothing was printed or changed, use print(...) to show a value."
 
 
 class PythonWindow(QDialog):
-    def __init__(self, main_window, settings):
+    def __init__(self, main_window):
         super().__init__(main_window)
         self.main_window = main_window
-        self.settings = settings
+        self.table = main_window.table
+        self.project_text = ""
+        self.names = []
+        self.is_running = False
+        self.is_outdated = False
         self.setWindowTitle("Python")
-        self.resize(680, 640)
+        self.resize(680, 700)
 
         self.create_widgets()
         self.create_layout()
         self.connect_signals()
-        self.editor.set_code(str(settings.value(SCRIPT_KEY, "")))
+
+
+    @property
+    def settings(self):
+        return self.main_window.theme_library.settings
 
 
     def create_widgets(self):
@@ -82,7 +95,7 @@ class PythonWindow(QDialog):
         self.splitter = QSplitter(Qt.Orientation.Vertical)
         self.splitter.addWidget(self.editor)
         self.splitter.addWidget(self.output)
-        self.splitter.setSizes([400, 160])
+        self.splitter.setSizes([400, 180])
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.open_button)
@@ -101,31 +114,105 @@ class PythonWindow(QDialog):
         self.run_button.clicked.connect(self.run_code)
         self.open_button.clicked.connect(self.open_script)
         self.save_button.clicked.connect(self.save_script)
+        self.table.data_changed.connect(self.on_table_changed)
         for shortcut in self.run_shortcuts:
             shortcut.activated.connect(self.run_code)
 
 
-    def run_code(self):
-        self.remember_script()
-        self.editor.clear_error()
-        result = ScriptSession(self.main_window).run(self.editor.toPlainText())
-        self.output.setPlainText(result.output)
-
-        if result.error is None:
-            self.show_status("Done")
+    def on_table_changed(self):
+        if self.is_running:
             return
-        if result.error.line:
-            self.editor.show_error(result.error.line)
-        self.show_status(str(result.error), ERROR)
+        self.is_outdated = True
+        if self.isVisible():
+            self.load_project_data()
 
 
-    def remember_script(self):
-        self.settings.setValue(SCRIPT_KEY, self.editor.toPlainText())
+    def showEvent(self, event):
+        if self.is_outdated:
+            self.load_project_data()
+        super().showEvent(event)
 
 
-    def hideEvent(self, event):
-        self.remember_script()
-        super().hideEvent(event)
+    def load_project_data(self):
+        body = self.body()
+        if body is None:
+            self.show_status(
+                "The table changed, but this code has errors, "
+                "so the data at the top is out of date.",
+                ERROR,
+            )
+            return
+        self.show_code(body)
+
+
+    def show_code(self, body):
+        columns = self.table.filled_columns()
+        self.names = list(columns)
+        self.project_text = project_code(columns, self.table.formulas)
+        self.editor.update_code(self.project_text + body)
+        self.is_outdated = False
+
+
+    def body(self):
+        text = self.editor.toPlainText()
+        if text.startswith(self.project_text):
+            return text[len(self.project_text) :]
+        try:
+            return remove_project_lines(text, self.names, self.table.formulas)
+        except PlotCodeError:
+            return None
+
+
+    @property
+    def has_script(self):
+        body = self.body()
+        return body is None or bool(body.strip())
+
+
+    def load_project(self, path):
+        body = self.settings.value(self.script_key(path), "") if path else ""
+        self.project_text = ""
+        self.editor.clear()
+        self.output.clear()
+        self.show_status("")
+        self.show_code(str(body or ""))
+
+
+    def store_project(self, path):
+        if not path:
+            return
+        body = self.body()
+        if body is None:
+            body = self.editor.toPlainText()
+        self.settings.setValue(self.script_key(path), body)
+
+
+    @staticmethod
+    def script_key(path):
+        name = str(Path(path).resolve()).lower()
+        return f"{SCRIPTS_KEY}/{hashlib.sha256(name.encode()).hexdigest()}"
+
+
+    def run_code(self):
+        self.editor.clear_error()
+        self.is_running = True
+        try:
+            session = ScriptSession(self.main_window)
+            result = session.run(self.editor.toPlainText(), self.names)
+        finally:
+            self.is_running = False
+
+        lines = [result.output.rstrip("\n"), *session.messages]
+        if result.error is None:
+            self.show_code(session.body)
+            self.show_status("Done")
+        else:
+            lines = [result.output.rstrip("\n"), f"[error] {result.error}"]
+            if result.error.line:
+                self.editor.show_error(result.error.line)
+            self.show_status(str(result.error), ERROR)
+        self.output.setPlainText("\n".join(filter(None, lines)) or NO_OUTPUT)
+        self.store_project(self.main_window.current_path)
 
 
     def open_script(self):

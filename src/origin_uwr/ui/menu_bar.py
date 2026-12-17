@@ -36,7 +36,7 @@ class MenuBar(QMenuBar):
         self.save_as_action.setShortcut(QKeySequence("Ctrl+Shift+S"))
         self.save_as_action.setStatusTip("Save the table to a new CSV file")
 
-        self.python_action = QAction("&Python window", self)
+        self.python_action = QAction("&Python", self)
         self.python_action.setShortcut(QKeySequence("Ctrl+Shift+P"))
         self.python_action.setStatusTip("Run Python code on the table and plots")
 
@@ -53,16 +53,12 @@ class MenuBar(QMenuBar):
         self.file_menu.addAction(self.save_as_action)
         self.file_menu.addSeparator()
         self.file_menu.addAction(self.quit_action)
+        self.addAction(self.python_action)
 
 
     def add_edit_menu(self, actions):
         self.edit_menu = self.addMenu("&Edit")
         self.edit_menu.addActions(actions)
-
-
-    def add_tools_menu(self):
-        self.tools_menu = self.addMenu("&Tools")
-        self.tools_menu.addAction(self.python_action)
 
 
     def connect_actions(self):
