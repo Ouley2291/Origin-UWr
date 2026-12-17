@@ -7,10 +7,13 @@ from .plot_themes import CUSTOM_THEME_NAME
 
 class PlotTabs(QTabWidget):
     plot_selected = Signal(object)
+    columns_changed = Signal()
+    columns_edited = Signal(object)
 
-    def __init__(self, theme_library, parent=None):
+    def __init__(self, theme_library, column_source=None, parent=None):
         super().__init__(parent)
         self.theme_library = theme_library
+        self.column_source = column_source
 
         self.setDocumentMode(True)
         self.setMovable(True)
@@ -37,7 +40,9 @@ class PlotTabs(QTabWidget):
 
 
     def add_plot(self):
-        panel = PlotPanel(self.theme_library)
+        panel = PlotPanel(self.theme_library, self.column_source)
+        panel.canvas.columns_changed.connect(self.columns_changed)
+        panel.canvas.columns_edited.connect(self.columns_edited)
         current = self.current_panel()
         if current is not None:
             panel.set_plot_theme(current.plot_theme)
@@ -85,9 +90,15 @@ class PlotTabs(QTabWidget):
 
     def start_new_data(self):
         for panel in self.panels():
-            panel.settings = None
+            if not panel.is_empty:
+                panel.unlink()
         if not self.current_panel().is_empty:
             self.add_plot()
+
+
+    def refresh_columns(self):
+        for panel in self.panels():
+            panel.canvas.refresh_columns()
 
 
     def set_plot_theme(self, theme):

@@ -11,18 +11,18 @@ UNLIMITED_WIDTH = 16777215
 class PlotArea(QWidget):
     minimized_changed = Signal(bool)
 
-    def __init__(self, theme_library, parent=None):
+    def __init__(self, theme_library, column_source=None, parent=None):
         super().__init__(parent)
         self.is_minimized = False
         self.full_width = 0
 
-        self.create_widgets(theme_library)
+        self.create_widgets(theme_library, column_source)
         self.create_layout()
         self.connect_signals()
 
 
-    def create_widgets(self, theme_library):
-        self.tabs = PlotTabs(theme_library)
+    def create_widgets(self, theme_library, column_source):
+        self.tabs = PlotTabs(theme_library, column_source)
         self.add_button = self.create_button("", "New plot")
         self.add_button.setIcon(load_icon("plus"))
         self.code_button = self.create_button("", "Edit plot code")

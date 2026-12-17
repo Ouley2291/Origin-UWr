@@ -11,11 +11,20 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import PlotCodeError
+from ..core import PlotCodeError, columns_code, split_plot_code
 from .code_editor import CodeEditor
 from .theme import ERROR, MUTED_TEXT
 
-HINT = "Available: x, y, x_errors, y_errors, fig, ax, np, theme"
+LINKED_HINT = (
+    "Each table column is a variable: A, B, C…\n"
+    "Change the arrays at the top and click Run to update the table.\n"
+    "Also available: fig, ax, np, theme"
+)
+UNLINKED_HINT = (
+    "This plot uses data from a previous table, "
+    "so changes here do not affect the current one.\n"
+    "Also available: fig, ax, np, theme"
+)
 
 
 class PlotCodeDialog(QDialog):
@@ -31,7 +40,8 @@ class PlotCodeDialog(QDialog):
 
 
     def create_widgets(self):
-        self.hint_label = QLabel(HINT)
+        self.hint_label = QLabel()
+        self.hint_label.setWordWrap(True)
         self.hint_label.setStyleSheet(f"color: {MUTED_TEXT};")
         self.editor = CodeEditor()
         self.status_label = QLabel()
@@ -77,6 +87,7 @@ class PlotCodeDialog(QDialog):
         for shortcut in self.run_shortcuts:
             shortcut.activated.connect(self.run_code)
         self.canvas.plot_replaced.connect(self.load_code)
+        self.canvas.columns_changed.connect(self.load_columns)
 
 
     @property
@@ -86,7 +97,35 @@ class PlotCodeDialog(QDialog):
 
     def load_code(self):
         self.editor.set_code(self.canvas.code)
+        self.columns_text = columns_code(self.canvas.columns)
+        self.update_hint()
         self.show_status("")
+
+
+    def load_columns(self):
+        text = self.editor.toPlainText()
+        new_columns_text = columns_code(self.canvas.columns)
+
+        if text.startswith(self.columns_text):
+            body = text[len(self.columns_text) :]
+        else:
+            try:
+                _, body, _ = split_plot_code(text, self.canvas.columns)
+            except PlotCodeError:
+                self.show_status(
+                    "The table changed, but this code has errors, "
+                    "so its arrays are out of date. Reset loads the current data.",
+                    ERROR,
+                )
+                return
+
+        self.editor.update_code(new_columns_text + body)
+        self.columns_text = new_columns_text
+
+
+    def update_hint(self):
+        linked = self.canvas.is_linked
+        self.hint_label.setText(LINKED_HINT if linked else UNLINKED_HINT)
 
 
     def run_code(self):
@@ -97,6 +136,8 @@ class PlotCodeDialog(QDialog):
                 self.editor.show_error(error.line)
             self.show_status(str(error), ERROR)
             return
+        self.editor.update_code(self.canvas.code)
+        self.columns_text = columns_code(self.canvas.columns)
         self.editor.clear_error()
         self.show_status("Plot updated")
 

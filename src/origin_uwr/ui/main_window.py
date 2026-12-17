@@ -46,7 +46,7 @@ class MainWindow(QMainWindow):
     def create_central_widget(self):
         self.table = DataTable()
         self.theme_library = ThemeLibrary(parent=self)
-        self.plot_area = PlotArea(self.theme_library)
+        self.plot_area = PlotArea(self.theme_library, self.table.numeric_columns)
         self.plot_tabs = self.plot_area.tabs
         self.control_panel = ControlPanel(self.theme_library)
 
@@ -81,6 +81,9 @@ class MainWindow(QMainWindow):
         self.control_panel.plot_requested.connect(self.plot_columns)
         self.control_panel.fit_requested.connect(self.fit_columns)
         self.control_panel.plot_theme_changed.connect(self.plot_tabs.set_plot_theme)
+        self.table.data_changed.connect(self.plot_tabs.refresh_columns)
+        self.plot_tabs.columns_edited.connect(self.table.write_columns)
+        self.plot_tabs.columns_changed.connect(self.update_fit_state)
         self.plot_tabs.plot_selected.connect(self.show_plot_controls)
         self.plot_area.minimized_changed.connect(self.resize_plot_area)
 
@@ -98,6 +101,12 @@ class MainWindow(QMainWindow):
             self.control_panel.clear_result()
         else:
             self.control_panel.show_fit_result(panel.fit_result)
+        self.update_fit_state()
+
+
+    def update_fit_state(self):
+        panel = self.plot_tabs.current_panel()
+        self.control_panel.set_fit_outdated(panel.is_fit_outdated)
 
 
     def resize_plot_area(self, minimized):
@@ -226,7 +235,7 @@ class MainWindow(QMainWindow):
 
     def plot_columns(self, settings):
         try:
-            data = self.xy_data(settings)
+            points, data = self.read_data(settings)
         except ValueError as error:
             QMessageBox.warning(self, "Plot", str(error))
             return
@@ -236,14 +245,18 @@ class MainWindow(QMainWindow):
         self.plot_area.restore()
         self.plot_tabs.current_panel().show_plot(data, settings)
         self.control_panel.clear_result()
-        self.statusBar().showMessage(f"Plotted {data.point_count} points")
+        self.statusBar().showMessage(f"Plotted {points.point_count} points")
 
 
     def fit_columns(self, settings, model_name):
         try:
-            data = self.xy_data(settings)
+            points, data = self.read_data(settings)
             result = fit(
-                MODELS[model_name], data.x, data.y, data.y_errors, data.x_errors
+                MODELS[model_name],
+                points.x,
+                points.y,
+                points.y_errors,
+                points.x_errors,
             )
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
@@ -269,10 +282,15 @@ class MainWindow(QMainWindow):
         return answer == QMessageBox.StandardButton.Yes
 
 
-    def xy_data(self, settings):
-        return self.table.to_dataset().xy_data(
-            settings.x_column, settings.y_column, settings.x_error, settings.y_error
+    def read_data(self, settings):
+        dataset = self.table.to_dataset()
+        selection = (
+            settings.x_column,
+            settings.y_column,
+            settings.x_error,
+            settings.y_error,
         )
+        return dataset.xy_data(*selection), dataset.plot_data(*selection)
 
 
     @staticmethod

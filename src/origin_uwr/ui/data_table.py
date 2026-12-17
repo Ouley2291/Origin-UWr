@@ -1,3 +1,6 @@
+import math
+
+import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction, QColor, QKeySequence, QPen, QUndoStack
 from PySide6.QtWidgets import (
@@ -10,7 +13,16 @@ from PySide6.QtWidgets import (
     QTableWidgetSelectionRange,
 )
 
-from ..core import Dataset, column_letter, from_clipboard_text, to_clipboard_text
+from ..core import (
+    Dataset,
+    align_columns,
+    column_index,
+    column_letter,
+    from_clipboard_text,
+    number_text,
+    parse_number,
+    to_clipboard_text,
+)
 from .table_commands import CellChangeCommand
 from .theme import ACCENT, RANGE_SELECTION
 
@@ -61,6 +73,7 @@ class CellDelegate(QStyledItemDelegate):
 
 class DataTable(QTableWidget):
     columns_changed = Signal()
+    data_changed = Signal()
 
     def __init__(self, rows=DEFAULT_ROWS, columns=DEFAULT_COLUMNS, parent=None):
         super().__init__(parent)
@@ -122,6 +135,7 @@ class DataTable(QTableWidget):
             dataset.column_title(i) for i in range(dataset.column_count)
         ]
         self.update_headers()
+        self.update_row_numbers()
         self.fill_cells(dataset.rows)
         self.fit_column_widths()
 
@@ -139,6 +153,10 @@ class DataTable(QTableWidget):
         self.setHorizontalHeaderLabels(labels)
 
 
+    def update_row_numbers(self):
+        self.setVerticalHeaderLabels([str(row) for row in range(self.rowCount())])
+
+
     def header_label(self, index):
         title = self.column_title(index)
         letter = column_letter(index)
@@ -152,9 +170,9 @@ class DataTable(QTableWidget):
 
 
     def fill_cells(self, rows):
-        for row_index, row in enumerate(rows):
-            for column_index, value in enumerate(row):
-                self.setItem(row_index, column_index, QTableWidgetItem(value))
+        for row_number, row in enumerate(rows):
+            for column, value in enumerate(row):
+                self.setItem(row_number, column, QTableWidgetItem(value))
 
 
     def column_names(self):
@@ -177,6 +195,47 @@ class DataTable(QTableWidget):
         return item.text() if item else ""
 
 
+    def column_texts(self, column):
+        return [self.cell_text(row, column) for row in range(self.rowCount())]
+
+
+    def numeric_columns(self, letters):
+        columns = {}
+        for name in letters:
+            index = column_index(name)
+            if index < self.columnCount():
+                values = [parse_number(text) for text in self.column_texts(index)]
+                columns[name] = np.array(values, dtype=float)
+        return align_columns(columns)
+
+
+    def write_columns(self, columns):
+        changes = []
+        for name, values in columns.items():
+            changes += self.column_changes(column_index(name), values)
+        rows = max(self.rowCount(), *(len(values) for values in columns.values()))
+        self.apply_changes(changes, "Edit plot code", (rows, self.columnCount()))
+
+
+    def column_changes(self, column, values):
+        texts = self.column_texts(column)
+        decimal_comma = any("," in text for text in texts)
+        count = max(len(texts), len(values))
+
+        changes = []
+        for row in range(count):
+            old = texts[row] if row < len(texts) else ""
+            new = values[row] if row < len(values) else math.nan
+            if not self.same_number(parse_number(old), new):
+                changes.append((row, column, old, number_text(new, decimal_comma)))
+        return changes
+
+
+    @staticmethod
+    def same_number(first, second):
+        return first == second or (math.isnan(first) and math.isnan(second))
+
+
     def set_cell_text(self, row, column, text):
         item = self.item(row, column)
         if item is None:
@@ -191,6 +250,7 @@ class DataTable(QTableWidget):
         for row, column, text in values:
             self.set_cell_text(row, column, text)
         self.select_cells([(row, column) for row, column, _ in values])
+        self.data_changed.emit()
 
 
     def select_cells(self, cells):
@@ -207,6 +267,7 @@ class DataTable(QTableWidget):
 
     def resize_grid(self, rows, columns):
         self.setRowCount(rows)
+        self.update_row_numbers()
         if columns != self.columnCount():
             self.setColumnCount(columns)
             self.update_headers()

@@ -1,18 +1,20 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
+from ..core import same_columns
 from .plot_canvas import PlotCanvas
 from .plot_code_dialog import PlotCodeDialog
 from .plot_toolbar import PlotToolbar
 
 
 class PlotPanel(QWidget):
-    def __init__(self, theme_library, parent=None):
+    def __init__(self, theme_library, column_source=None, parent=None):
         super().__init__(parent)
 
         self.settings = None
         self.fit_result = None
+        self.fit_columns = None
         self.code_dialog = None
-        self.canvas = PlotCanvas(self)
+        self.canvas = PlotCanvas(self, column_source)
         self.toolbar = PlotToolbar(self.canvas, self, theme_library)
 
         layout = QVBoxLayout(self)
@@ -23,7 +25,7 @@ class PlotPanel(QWidget):
 
     @property
     def is_empty(self):
-        return self.canvas.data is None and not self.has_custom_code
+        return not self.canvas.has_plot and not self.has_custom_code
 
 
     @property
@@ -31,6 +33,13 @@ class PlotPanel(QWidget):
         if self.code_dialog is not None and self.code_dialog.has_pending_changes:
             return True
         return self.canvas.has_custom_code
+
+
+    @property
+    def is_fit_outdated(self):
+        return self.fit_result is not None and not same_columns(
+            self.fit_columns, self.canvas.columns
+        )
 
 
     @property
@@ -47,7 +56,15 @@ class PlotPanel(QWidget):
     def show_fit(self, data, result, settings):
         self.settings = settings
         self.fit_result = result
+        self.fit_columns = data.columns
         self.canvas.plot(data, settings.style, result)
+
+
+    def unlink(self):
+        self.settings = None
+        self.canvas.unlink()
+        if self.code_dialog is not None:
+            self.code_dialog.update_hint()
 
 
     def open_code(self, title):

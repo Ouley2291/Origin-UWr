@@ -185,5 +185,9 @@ class ControlPanel(QWidget):
         self.fit_panel.show_result(result)
 
 
+    def set_fit_outdated(self, outdated):
+        self.fit_panel.set_outdated(outdated)
+
+
     def clear_result(self):
         self.fit_panel.clear_result()

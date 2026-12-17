@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import MODELS
+from .theme import ERROR
 
 
 class FitPanel(QGroupBox):
@@ -28,6 +29,10 @@ class FitPanel(QGroupBox):
         self.fit_button = QPushButton("Fit")
         self.fit_button.setMinimumHeight(32)
 
+        self.outdated_label = QLabel("Data changed, click Fit again")
+        self.outdated_label.setStyleSheet(f"color: {ERROR};")
+        self.outdated_label.hide()
+
         self.result_view = QPlainTextEdit()
         self.result_view.setReadOnly(True)
         self.result_view.setMinimumHeight(140)
@@ -39,6 +44,7 @@ class FitPanel(QGroupBox):
         form.addRow("Model:", self.model_combo)
         form.addRow(self.fit_button)
         form.addRow(QLabel("Results:"))
+        form.addRow(self.outdated_label)
         form.addRow(self.result_view)
 
 
@@ -53,7 +59,13 @@ class FitPanel(QGroupBox):
     def show_result(self, result):
         self.model_combo.setCurrentText(result.model.name)
         self.result_view.setPlainText(result.summary())
+        self.set_outdated(False)
 
 
     def clear_result(self):
         self.result_view.clear()
+        self.set_outdated(False)
+
+
+    def set_outdated(self, outdated):
+        self.outdated_label.setVisible(outdated)

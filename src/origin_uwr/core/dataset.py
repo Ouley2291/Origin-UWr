@@ -3,22 +3,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-
-def column_letter(index):
-    letters = ""
-    index += 1
-    while index > 0:
-        index, remainder = divmod(index - 1, 26)
-        letters = chr(ord("A") + remainder) + letters
-    return letters
-
-
-def parse_number(text):
-    cleaned = text.strip().replace(" ", "").replace(",", ".")
-    try:
-        return float(cleaned)
-    except ValueError:
-        return math.nan
+from .columns import align_columns, column_letter, parse_number
 
 
 @dataclass
@@ -34,6 +19,17 @@ class XYData:
     @property
     def point_count(self):
         return len(self.x)
+
+
+@dataclass
+class PlotData:
+    columns: dict[str, np.ndarray]
+    x: str
+    y: str
+    x_label: str
+    y_label: str
+    x_error: str | float | None = None
+    y_error: str | float | None = None
 
 
 @dataclass
@@ -124,6 +120,36 @@ class Dataset:
             x_errors=self.positive_only(x_errors, valid, "X"),
             y_errors=self.positive_only(y_errors, valid, "Y"),
         )
+
+
+    def plot_data(self, x_index, y_index, x_error=None, y_error=None):
+        indices = {x_index, y_index}
+        for error in (x_error, y_error):
+            if error is not None and error.column is not None:
+                indices.add(error.column)
+
+        columns = {
+            column_letter(index): self.numeric_column(index)
+            for index in sorted(indices)
+        }
+        return PlotData(
+            columns=align_columns(columns),
+            x=column_letter(x_index),
+            y=column_letter(y_index),
+            x_label=self.column_name(x_index),
+            y_label=self.column_name(y_index),
+            x_error=self.error_source(x_error),
+            y_error=self.error_source(y_error),
+        )
+
+
+    @staticmethod
+    def error_source(uncertainty):
+        if uncertainty is None:
+            return None
+        if uncertainty.column is not None:
+            return column_letter(uncertainty.column)
+        return uncertainty.value
 
 
     def uncertainty_values(self, uncertainty, axis):

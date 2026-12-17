@@ -1,5 +1,6 @@
 import builtins
 import keyword
+import os
 import re
 
 from PySide6.QtCore import Qt
@@ -29,6 +30,10 @@ TOKEN_PATTERN = re.compile(
     r"|(?P<number>\b\d+(?:\.\d*)?(?:[eE][+-]?\d+)?\b)"
     r"|(?P<word>\b[^\W\d]\w*\b)"
 )
+
+
+def qt_length(text):
+    return len(text.encode("utf-16-le")) // 2
 
 
 class PythonHighlighter(QSyntaxHighlighter):
@@ -74,10 +79,28 @@ class CodeEditor(QPlainTextEdit):
 
 
     def set_code(self, code):
-        cursor = self.textCursor()
-        cursor.select(QTextCursor.SelectionType.Document)
-        cursor.insertText(code)
+        self.update_code(code)
         self.moveCursor(QTextCursor.MoveOperation.Start)
+
+
+    def update_code(self, code):
+        old = self.toPlainText()
+        if code == old:
+            return
+        start = len(os.path.commonprefix([old, code]))
+        old_rest = old[start:]
+        new_rest = code[start:]
+        same_end = len(os.path.commonprefix([old_rest[::-1], new_rest[::-1]]))
+        removed = old_rest[: len(old_rest) - same_end]
+        inserted = new_rest[: len(new_rest) - same_end]
+
+        position = qt_length(old[:start])
+        cursor = QTextCursor(self.document())
+        cursor.setPosition(position)
+        cursor.setPosition(
+            position + qt_length(removed), QTextCursor.MoveMode.KeepAnchor
+        )
+        cursor.insertText(inserted)
 
 
     def keyPressEvent(self, event):
