@@ -1,6 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QToolButton, QWidget
 
+from .icons import load_icon
 from .plot_tabs import PlotTabs
 
 MINIMIZED_WIDTH = 32
@@ -22,7 +23,8 @@ class PlotArea(QWidget):
 
     def create_widgets(self, theme_library):
         self.tabs = PlotTabs(theme_library)
-        self.add_button = self.create_button("+", "New plot")
+        self.add_button = self.create_button("", "New plot")
+        self.add_button.setIcon(load_icon("plus"))
         self.minimize_button = self.create_button("–", "Minimize plots")
 
         self.restore_button = self.create_button("«", "Show plots")

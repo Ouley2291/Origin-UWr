@@ -30,7 +30,7 @@ where = ["src"]
 
 
 [tool.setuptools.package-data]
-origin_uwr = ["resources/fonts/*"]
+origin_uwr = ["resources/fonts/*", "resources/icons/*"]
 
 
 [tool.pytest.ini_options]
