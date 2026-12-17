@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from PySide6.QtCore import QSettings
+from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from origin_uwr.core import Dataset, column_index, column_letter
 from origin_uwr.ui import MainWindow
@@ -171,3 +172,148 @@ def test_fit_is_marked_outdated_until_data_returns(window):
 
     window.table.undo_stack.undo()
     assert label.isHidden()
+
+
+def add_line(window, line):
+    run(window, "ax.set_title", f"{line}\nax.set_title")
+
+
+def header(window, column):
+    return window.table.horizontalHeaderItem(column).text()
+
+
+def test_new_column_from_code(window):
+    add_line(window, "D = A * B")
+
+    assert texts(window, 3) == ["2.5", "8", "19.5", ""]
+    assert header(window, 3) == "D\n= A * B"
+    assert "D = A * B\n\nif theme" in dialog(window).editor.toPlainText()
+    assert "Saved to the table: D" in dialog(window).status_label.text()
+    assert not panel(window).has_custom_code
+
+    window.table.undo_stack.undo()
+    assert texts(window, 3) == ["", "", "", ""]
+    assert header(window, 3) == "D"
+
+    window.table.undo_stack.redo()
+    assert texts(window, 3) == ["2.5", "8", "19.5", ""]
+
+
+def test_formula_follows_data_and_one_undo_restores_both(window):
+    window.table.set_formula("D", "A * B")
+    window.table.set_formula("E", "E = D + 1")
+
+    edit_cell(window, 0, 0, "10")
+    assert texts(window, 3)[0] == "25"
+    assert texts(window, 4)[0] == "26"
+
+    window.table.undo_stack.undo()
+    assert texts(window, 0)[0] == "1.0"
+    assert texts(window, 3)[0] == "2.5"
+    assert texts(window, 4)[0] == "3.5"
+
+
+def test_editing_input_and_formula_in_one_run(window):
+    editor = dialog(window).editor
+    code = editor.toPlainText().replace("[1.0, 2.0, 3.0]", "[10, 2.0, 3.0]")
+    editor.set_code(code + "D = A * 2\n")
+    dialog(window).run_button.click()
+
+    assert texts(window, 3) == ["20", "4", "6", ""]
+    window.table.undo_stack.undo()
+    assert texts(window, 3) == ["", "", "", ""]
+    assert texts(window, 0)[0] == "1.0"
+
+
+def test_plotting_calculated_column_keeps_formula(window):
+    window.table.set_formula("D", "A * B")
+    window.control_panel.y_combo.setCurrentIndex(3)
+    window.control_panel.plot_button.click()
+
+    text = dialog(window).editor.toPlainText()
+    assert "D = A * B" in text
+    assert "y = D[valid]" in text
+
+    edit_cell(window, 0, 1, "100")
+    assert panel(window).canvas.axes.lines[0].get_ydata()[0] == 100
+
+
+def test_editing_calculated_cell_removes_formula(window):
+    window.table.set_formula("D", "A * 2")
+    edit_cell(window, 1, 3, "99")
+    assert texts(window, 3) == ["2", "99", "6", ""]
+    assert header(window, 3) == "D"
+
+    window.table.undo_stack.undo()
+    assert texts(window, 3) == ["2", "4", "6", ""]
+    assert header(window, 3) == "D\n= A * 2"
+
+
+def test_array_in_code_replaces_formula(window):
+    add_line(window, "D = A * 2")
+    run(window, "D = A * 2", "D = np.array([7, 8, 9])")
+    assert texts(window, 3) == ["7", "8", "9", ""]
+    assert window.table.formulas == {}
+
+
+def test_deleting_formula_line_only_hides_it_in_code(window):
+    add_line(window, "D = A * 2")
+    run(window, "D = A * 2\n", "")
+    assert "D =" not in dialog(window).editor.toPlainText()
+    assert window.table.formulas == {"D": "A * 2"}
+
+
+def test_code_with_other_variables_stays_in_plot(window):
+    add_line(window, "T = 300\nD = A * T\nax.plot(A, D)")
+    assert texts(window, 3) == ["", "", "", ""]
+    assert "Only in this plot: D" in dialog(window).status_label.text()
+    assert "T" not in dialog(window).status_label.text().split(":")[1].split("(")[0]
+
+
+def test_cycle_in_code_is_reported(window):
+    window.table.set_formula("D", "A * 2")
+    run(window, "A = np.array([1.0, 2.0, 3.0])\n", "A = D + 1\n")
+    assert "itself" in dialog(window).status_label.text()
+    assert texts(window, 0) == ["1.0", "2", "3", ""]
+
+
+def test_formula_replaces_old_content_and_undo_restores_it(window):
+    window.table.set_formula("C", "A / 2")
+    assert texts(window, 2) == ["0.5", "1", "1.5", ""]
+    window.table.undo_stack.undo()
+    assert texts(window, 2) == ["note", "7", "8", ""]
+
+
+def test_removing_formula_keeps_values(window):
+    window.table.set_formula("D", "A * 2")
+    window.table.set_formula("D", "")
+    assert texts(window, 3) == ["2", "4", "6", ""]
+    edit_cell(window, 0, 0, "50")
+    assert texts(window, 3) == ["2", "4", "6", ""]
+
+
+def test_linking_another_column_does_not_outdate_fit(window):
+    edit_cell(window, 3, 0, "4")
+    edit_cell(window, 3, 1, "8")
+    window.control_panel.fit_panel.fit_button.click()
+    edit_cell(window, 5, 2, "1")
+    add_line(window, "ax.plot(A, C)")
+    assert window.control_panel.fit_panel.outdated_label.isHidden()
+
+
+def test_formula_dialog_asks_again_after_error(window, monkeypatch):
+    answers = iter([("A *", True), ("A * 3", True)])
+    warnings = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: next(answers))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    window.table.edit_formula(3)
+    assert len(warnings) == 1
+    assert texts(window, 3) == ["3", "6", "9", ""]
+
+
+def test_new_table_forgets_formulas(window, monkeypatch):
+    monkeypatch.setattr(window, "confirm_discard_changes", lambda: True)
+    window.table.set_formula("D", "A * 2")
+    window.new_table()
+    assert window.table.formulas == {}
+    assert header(window, 3) == "D"

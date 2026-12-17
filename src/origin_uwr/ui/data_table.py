@@ -1,4 +1,5 @@
 import math
+import re
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
@@ -6,6 +7,9 @@ from PySide6.QtGui import QAction, QColor, QKeySequence, QPen, QUndoStack
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QInputDialog,
+    QLineEdit,
+    QMessageBox,
     QStyle,
     QStyledItemDelegate,
     QTableWidget,
@@ -15,13 +19,20 @@ from PySide6.QtWidgets import (
 
 from ..core import (
     Dataset,
+    FormulaError,
     align_columns,
+    calculate,
+    calculate_all,
+    calculation_order,
     column_index,
     column_letter,
+    formula_inputs,
     from_clipboard_text,
+    normalize_formula,
     number_text,
     parse_number,
     to_clipboard_text,
+    with_inputs,
 )
 from .table_commands import CellChangeCommand
 from .theme import ACCENT, RANGE_SELECTION
@@ -29,6 +40,11 @@ from .theme import ACCENT, RANGE_SELECTION
 DEFAULT_ROWS = 100
 DEFAULT_COLUMNS = 52
 CURRENT_CELL_BORDER = 2
+MAX_HEADER_FORMULA = 20
+FORMULA_HELP = (
+    "Use column letters and np, for example: A * B or np.sqrt(A)\n"
+    "Leave it empty to remove the formula and keep the values."
+)
 
 
 class CellDelegate(QStyledItemDelegate):
@@ -82,6 +98,8 @@ class DataTable(QTableWidget):
         self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setItemDelegate(CellDelegate(self))
         self.undo_stack = QUndoStack(self)
+        self.formulas = {}
+        self.horizontalHeader().sectionDoubleClicked.connect(self.edit_formula)
         self.create_actions()
         self.reset_table()
 
@@ -110,6 +128,9 @@ class DataTable(QTableWidget):
         self.delete_action = self.add_table_action(
             "&Delete", QKeySequence.StandardKey.Delete, self.delete_selection
         )
+        self.formula_action = QAction("Column &formula…", self)
+        self.formula_action.triggered.connect(self.edit_current_formula)
+        self.addAction(self.formula_action)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
 
 
@@ -129,6 +150,7 @@ class DataTable(QTableWidget):
     def show_dataset(self, dataset):
         self.undo_stack.clear()
         self.clear()
+        self.formulas = {}
         self.setRowCount(max(self.default_rows, dataset.row_count))
         self.setColumnCount(max(self.default_columns, dataset.column_count))
         self.column_titles = [
@@ -151,6 +173,10 @@ class DataTable(QTableWidget):
     def update_headers(self):
         labels = [self.header_label(i) for i in range(self.columnCount())]
         self.setHorizontalHeaderLabels(labels)
+        for name, formula in self.formulas.items():
+            item = self.horizontalHeaderItem(column_index(name))
+            if item is not None:
+                item.setToolTip(f"{name} = {formula}")
 
 
     def update_row_numbers(self):
@@ -160,7 +186,11 @@ class DataTable(QTableWidget):
     def header_label(self, index):
         title = self.column_title(index)
         letter = column_letter(index)
-        return f"{letter}\n{title}" if title else letter
+        formula = self.formulas.get(letter, "")
+        if len(formula) > MAX_HEADER_FORMULA:
+            formula = formula[:MAX_HEADER_FORMULA] + "…"
+        lines = [letter, title, f"= {formula}" if formula else ""]
+        return "\n".join(line for line in lines if line)
 
 
     def column_title(self, index):
@@ -201,7 +231,7 @@ class DataTable(QTableWidget):
 
     def numeric_columns(self, letters):
         columns = {}
-        for name in letters:
+        for name in with_inputs(letters, self.formulas):
             index = column_index(name)
             if index < self.columnCount():
                 values = [parse_number(text) for text in self.column_texts(index)]
@@ -209,15 +239,36 @@ class DataTable(QTableWidget):
         return align_columns(columns)
 
 
-    def write_columns(self, columns):
+    def write_columns(self, columns, new_formulas=None, text="Edit plot code"):
+        new_formulas = new_formulas or {}
+        formulas = {
+            name: formula
+            for name, formula in self.formulas.items()
+            if name not in columns
+        }
+        formulas.update(new_formulas)
+
         changes = []
         for name, values in columns.items():
             changes += self.column_changes(column_index(name), values)
-        rows = max(self.rowCount(), *(len(values) for values in columns.values()))
-        self.apply_changes(changes, "Edit plot code", (rows, self.columnCount()))
+
+        calculated = self.preview_formulas(columns, new_formulas, formulas)
+        for name, values in calculated.items():
+            changes += self.column_changes(column_index(name), values, False)
+
+        lengths = [len(values) for values in (columns | calculated).values()]
+        rows = max([self.rowCount(), *lengths])
+        self.apply_changes(changes, text, (rows, self.columnCount()), formulas)
 
 
-    def column_changes(self, column, values):
+    def preview_formulas(self, columns, new_formulas, formulas):
+        names = with_inputs(new_formulas, formulas)
+        needed = {name: formulas[name] for name in names if name in formulas}
+        values = calculate_all(needed, {**self.numeric_columns(names), **columns})
+        return {name: values[name] for name in new_formulas}
+
+
+    def column_changes(self, column, values, keep_text=True):
         texts = self.column_texts(column)
         decimal_comma = any("," in text for text in texts)
         count = max(len(texts), len(values))
@@ -226,9 +277,75 @@ class DataTable(QTableWidget):
         for row in range(count):
             old = texts[row] if row < len(texts) else ""
             new = values[row] if row < len(values) else math.nan
-            if not self.same_number(parse_number(old), new):
+            is_text = old != "" and math.isnan(parse_number(old))
+            if not self.same_number(parse_number(old), new) or (
+                is_text and not keep_text
+            ):
                 changes.append((row, column, old, number_text(new, decimal_comma)))
         return changes
+
+
+    def set_formulas(self, formulas):
+        if formulas == self.formulas:
+            return
+        self.formulas = dict(formulas)
+        self.update_headers()
+
+
+    def recalculate(self):
+        for name in calculation_order(self.formulas):
+            formula = self.formulas[name]
+            try:
+                values = calculate(
+                    formula, self.numeric_columns(formula_inputs(formula))
+                )
+            except FormulaError:
+                values = np.array([])
+            self.show_calculated(column_index(name), values[: self.rowCount()])
+
+
+    def show_calculated(self, column, values):
+        for row, _, _, text in self.column_changes(column, values, False):
+            self.set_cell_text(row, column, text)
+
+
+    def edit_current_formula(self):
+        if self.currentColumn() >= 0:
+            self.edit_formula(self.currentColumn())
+
+
+    def edit_formula(self, column):
+        name = column_letter(column)
+        text = self.formulas.get(name, "")
+        while True:
+            text, accepted = QInputDialog.getText(
+                self,
+                "Column formula",
+                f"{FORMULA_HELP}\n\n{name} =",
+                QLineEdit.EchoMode.Normal,
+                text,
+            )
+            if not accepted:
+                return
+            try:
+                self.set_formula(name, text)
+                return
+            except FormulaError as error:
+                QMessageBox.warning(self, "Column formula", str(error))
+
+
+    def set_formula(self, name, text):
+        text = re.sub(rf"^\s*{name}\s*=(?!=)", "", text).strip()
+        if not text:
+            formulas = {k: v for k, v in self.formulas.items() if k != name}
+            self.apply_changes([], "Remove formula", formulas=formulas)
+            return
+
+        formula = normalize_formula(text)
+        if formula_inputs(formula):
+            self.write_columns({}, {name: formula}, "Set formula")
+        else:
+            self.write_columns({name: calculate(formula, {})}, text="Fill column")
 
 
     @staticmethod
@@ -249,6 +366,7 @@ class DataTable(QTableWidget):
     def write_cells(self, values):
         for row, column, text in values:
             self.set_cell_text(row, column, text)
+        self.recalculate()
         self.select_cells([(row, column) for row, column, _ in values])
         self.data_changed.emit()
 
@@ -275,11 +393,13 @@ class DataTable(QTableWidget):
             self.columns_changed.emit()
 
 
-    def apply_changes(self, changes, text, new_size=None):
+    def apply_changes(self, changes, text, new_size=None, formulas=None):
         changes = [change for change in changes if change[2] != change[3]]
+        if formulas is None:
+            formulas = self.formulas_after_edit(changes)
         old_size = (self.rowCount(), self.columnCount())
         grows = new_size is not None and new_size != old_size
-        if not changes and not grows:
+        if not changes and not grows and formulas == self.formulas:
             return
 
         self.undo_stack.push(
@@ -287,10 +407,17 @@ class DataTable(QTableWidget):
                 self,
                 changes,
                 text,
+                self.formulas,
+                formulas,
                 size_before=old_size if grows else None,
                 size_after=new_size if grows else None,
             )
         )
+
+
+    def formulas_after_edit(self, changes):
+        edited = {column_letter(column) for _, column, _, _ in changes}
+        return {k: v for k, v in self.formulas.items() if k not in edited}
 
 
     def keyPressEvent(self, event):

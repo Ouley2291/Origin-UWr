@@ -11,13 +11,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import PlotCodeError, columns_code, split_plot_code
+from ..core import PlotCodeError, remove_column_lines
 from .code_editor import CodeEditor
 from .theme import ERROR, MUTED_TEXT
 
 LINKED_HINT = (
     "Each table column is a variable: A, B, C…\n"
-    "Change the arrays at the top and click Run to update the table.\n"
+    "Change the arrays and click Run to update the table. "
+    "Add a line like C = A * B to calculate a new column.\n"
     "Also available: fig, ax, np, theme"
 )
 UNLINKED_HINT = (
@@ -97,20 +98,20 @@ class PlotCodeDialog(QDialog):
 
     def load_code(self):
         self.editor.set_code(self.canvas.code)
-        self.columns_text = columns_code(self.canvas.columns)
+        self.columns_text = self.canvas.columns_text
         self.update_hint()
         self.show_status("")
 
 
     def load_columns(self):
         text = self.editor.toPlainText()
-        new_columns_text = columns_code(self.canvas.columns)
+        new_columns_text = self.canvas.columns_text
 
         if text.startswith(self.columns_text):
             body = text[len(self.columns_text) :]
         else:
             try:
-                _, body, _ = split_plot_code(text, self.canvas.columns)
+                body = remove_column_lines(text, self.canvas.columns)
             except PlotCodeError:
                 self.show_status(
                     "The table changed, but this code has errors, "
@@ -130,16 +131,29 @@ class PlotCodeDialog(QDialog):
 
     def run_code(self):
         try:
-            self.canvas.apply_code(self.editor.toPlainText())
+            saved, local = self.canvas.apply_code(self.editor.toPlainText())
         except PlotCodeError as error:
             if error.line:
                 self.editor.show_error(error.line)
             self.show_status(str(error), ERROR)
             return
         self.editor.update_code(self.canvas.code)
-        self.columns_text = columns_code(self.canvas.columns)
+        self.columns_text = self.canvas.columns_text
         self.editor.clear_error()
-        self.show_status("Plot updated")
+        self.show_status(self.run_summary(saved, local))
+
+
+    @staticmethod
+    def run_summary(saved, local):
+        lines = ["Plot updated"]
+        if saved:
+            lines.append(f"Saved to the table: {', '.join(saved)}")
+        if local:
+            lines.append(
+                f"Only in this plot: {', '.join(local)} "
+                "(a column formula can use only column letters, numbers and np)"
+            )
+        return "\n".join(lines)
 
 
     def reset_code(self):

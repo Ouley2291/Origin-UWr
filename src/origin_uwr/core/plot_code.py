@@ -1,12 +1,20 @@
 import ast
 import math
-import re
 import textwrap
+from dataclasses import dataclass
 
 import numpy as np
 
+from .formulas import (
+    FormulaError,
+    as_series,
+    calculation_order,
+    evaluate_formula,
+    expression_names,
+    is_column_name,
+)
+
 CODE_NAME = "<plot code>"
-COLUMN_NAME = re.compile(r"[A-Z]{1,2}")
 LINE_WIDTH = 88
 
 GRID_CODE = """\
@@ -28,6 +36,15 @@ class PlotCodeError(ValueError):
         self.line = line
 
 
+@dataclass
+class PlotCodeParts:
+    columns: dict[str, np.ndarray]
+    formulas: dict[str, str]
+    body: str
+    runnable: str
+    local_names: list[str]
+
+
 def generate_plot_code(data=None, style=None, result=None):
     if data is None:
         return GRID_CODE
@@ -44,7 +61,9 @@ def generate_plot_code(data=None, style=None, result=None):
 
 
 def selection_code(data):
-    checks = " & ".join(f"~np.isnan({name})" for name in data.columns)
+    used = [data.x, data.y]
+    used += [name for name in (data.x_error, data.y_error) if isinstance(name, str)]
+    checks = " & ".join(f"~np.isnan({name})" for name in dict.fromkeys(used))
     code = f"valid = {checks}\nx = {data.x}[valid]\ny = {data.y}[valid]\n"
     for name, error in (("x_errors", data.x_error), ("y_errors", data.y_error)):
         if isinstance(error, str):
@@ -128,10 +147,19 @@ def number_code(value):
     return repr(value)
 
 
-def columns_code(columns):
+def columns_code(columns, formulas=None):
     if not columns:
         return ""
-    return "".join(array_code(name, columns[name]) for name in columns) + "\n"
+    formulas = formulas or {}
+    arrays = [
+        array_code(name, values)
+        for name, values in columns.items()
+        if name not in formulas
+    ]
+    calculated = [
+        f"{name} = {formulas[name]}\n" for name in calculation_order(formulas)
+    ]
+    return "".join(arrays + calculated) + "\n"
 
 
 def array_code(name, values):
@@ -150,20 +178,50 @@ def array_code(name, values):
     return f"{name} = np.array([\n{wrapped}\n])\n"
 
 
-def split_plot_code(code, names):
+def split_plot_code(code, names, look_up):
     tree = parse(code)
-    statements = column_statements(tree, names)
-    used_lines = statement_lines(tree, statements)
+    first = first_assignments(tree)
+    nodes = {}
 
-    columns = {name: evaluate(node) for name, node in statements.items()}
-    lines = code.split("\n")
-    body = "\n".join(
-        line for number, line in enumerate(lines, 1) if number not in used_lines
+    columns = {}
+    for name, node in first.items():
+        values = constant_column(name, node, names, look_up)
+        if values is not None:
+            columns[name] = values
+            nodes[name] = node
+
+    formulas, local_names = find_formulas(tree, first, columns, look_up)
+    nodes.update({name: first[name] for name in formulas})
+
+    used_lines = statement_lines(tree, nodes.values())
+    return PlotCodeParts(
+        columns=columns,
+        formulas=formulas,
+        body=remove_lines(code, used_lines),
+        runnable=blank_lines(code, used_lines),
+        local_names=local_names,
     )
-    blanked = "\n".join(
-        "" if number in used_lines else line for number, line in enumerate(lines, 1)
-    )
-    return columns, body.lstrip("\n"), blanked
+
+
+def remove_column_lines(code, names):
+    tree = parse(code)
+    nodes = [
+        node
+        for name, node in first_assignments(tree).items()
+        if name in names and all(map(is_column_name, expression_names(node.value)))
+    ]
+    return remove_lines(code, statement_lines(tree, nodes))
+
+
+def remove_lines(code, numbers):
+    lines = enumerate(code.split("\n"), 1)
+    kept = "\n".join(line for number, line in lines if number not in numbers)
+    return kept.lstrip("\n")
+
+
+def blank_lines(code, numbers):
+    lines = enumerate(code.split("\n"), 1)
+    return "\n".join("" if number in numbers else line for number, line in lines)
 
 
 def parse(code):
@@ -175,12 +233,12 @@ def parse(code):
         raise PlotCodeError(describe(error)) from error
 
 
-def column_statements(tree, names):
+def first_assignments(tree):
     found = {}
     assigned = set()
     for node in tree.body:
         name = assigned_name(node)
-        if name in names and name not in assigned and is_constant(node.value):
+        if name and is_column_name(name) and name not in assigned:
             found[name] = node
         assigned |= stored_names(node)
     return found
@@ -196,14 +254,57 @@ def assigned_name(node):
     return None
 
 
-def is_constant(expression):
-    return all(
-        node.id == "np" for node in ast.walk(expression) if isinstance(node, ast.Name)
-    )
+def constant_column(name, node, names, look_up):
+    if expression_names(node.value):
+        return None
+    if name in names:
+        return evaluate(node)
+    if name not in look_up([name]):
+        return None
+    try:
+        return evaluate(node)
+    except PlotCodeError:
+        return None
 
 
-def statement_lines(tree, statements):
-    nodes = list(statements.values())
+def find_formulas(tree, first, columns, look_up):
+    formulas = {}
+    local_names = []
+    changed_by_code = set()
+
+    for node in tree.body:
+        name = assigned_name(node)
+        is_first = first.get(name) is node
+        if is_first and name in columns:
+            continue
+        if is_first and is_formula(name, node, changed_by_code, columns, look_up):
+            formulas[name] = ast.unparse(node.value)
+            continue
+        if is_first:
+            local_names.append(name)
+        changed_by_code |= stored_names(node)
+    return formulas, local_names
+
+
+def is_formula(name, node, changed_by_code, columns, look_up):
+    inputs = expression_names(node.value)
+    if not inputs or name in inputs or inputs & changed_by_code:
+        return False
+    if not all(map(is_column_name, inputs)):
+        return False
+
+    available = {**look_up([name, *inputs]), **columns}
+    if not {name, *inputs} <= available.keys():
+        return False
+    try:
+        result = evaluate_formula(ast.unparse(node.value), available)
+    except FormulaError as error:
+        raise PlotCodeError(str(error), node.lineno) from error
+    return as_series(result) is not None
+
+
+def statement_lines(tree, nodes):
+    nodes = list(nodes)
     used = {
         number for node in nodes for number in range(node.lineno, node.end_lineno + 1)
     }
@@ -224,16 +325,17 @@ def evaluate(node):
     return values
 
 
-def missing_columns(code):
+def column_references(code, known):
     tree = parse(code)
     loaded = {
         node.id
         for node in ast.walk(tree)
         if isinstance(node, ast.Name)
         and isinstance(node.ctx, ast.Load)
-        and COLUMN_NAME.fullmatch(node.id)
+        and is_column_name(node.id)
     }
-    return sorted(loaded - stored_names(tree), key=lambda name: (len(name), name))
+    stored = stored_names(tree)
+    return {name for name in loaded if name in known or name not in stored}
 
 
 def stored_names(tree):
@@ -261,6 +363,7 @@ def run_plot_code(code, figure, axes, theme, columns=None):
         raise PlotCodeError(f"SyntaxError: {error.msg}", error.lineno) from error
     except (Exception, SystemExit) as error:
         raise PlotCodeError(describe(error), error_line(error)) from error
+    return variables
 
 
 def describe(error):

@@ -46,7 +46,7 @@ class MainWindow(QMainWindow):
     def create_central_widget(self):
         self.table = DataTable()
         self.theme_library = ThemeLibrary(parent=self)
-        self.plot_area = PlotArea(self.theme_library, self.table.numeric_columns)
+        self.plot_area = PlotArea(self.theme_library, self.table)
         self.plot_tabs = self.plot_area.tabs
         self.control_panel = ControlPanel(self.theme_library)
 

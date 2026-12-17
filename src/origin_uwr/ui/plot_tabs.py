@@ -8,7 +8,7 @@ from .plot_themes import CUSTOM_THEME_NAME
 class PlotTabs(QTabWidget):
     plot_selected = Signal(object)
     columns_changed = Signal()
-    columns_edited = Signal(object)
+    columns_edited = Signal(object, object)
 
     def __init__(self, theme_library, column_source=None, parent=None):
         super().__init__(parent)

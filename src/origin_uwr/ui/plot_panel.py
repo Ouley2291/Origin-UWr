@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ..core import same_columns
+from ..core import align_columns, same_columns
 from .plot_canvas import PlotCanvas
 from .plot_code_dialog import PlotCodeDialog
 from .plot_toolbar import PlotToolbar
@@ -37,8 +37,13 @@ class PlotPanel(QWidget):
 
     @property
     def is_fit_outdated(self):
-        return self.fit_result is not None and not same_columns(
-            self.fit_columns, self.canvas.columns
+        if self.fit_result is None:
+            return False
+        current = self.canvas.columns
+        names = [name for name in self.fit_columns if name in current]
+        return not same_columns(
+            align_columns({name: self.fit_columns[name] for name in names}),
+            align_columns({name: current[name] for name in names}),
         )
 
 

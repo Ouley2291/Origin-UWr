@@ -6,15 +6,21 @@ from matplotlib.figure import Figure
 from PySide6.QtCore import Signal
 
 from ..core import (
+    FormulaError,
     PlotCodeError,
     align_columns,
+    as_series,
+    calculate_all,
+    column_references,
     columns_code,
+    formula_inputs,
     generate_plot_code,
-    missing_columns,
     run_plot_code,
     same_columns,
+    sort_names,
     split_plot_code,
     standalone_script,
+    with_inputs,
 )
 from .plot_themes import APP_THEME
 
@@ -29,7 +35,7 @@ EXPORT_DPI = 300
 class PlotCanvas(FigureCanvasQTAgg):
     plot_replaced = Signal()
     columns_changed = Signal()
-    columns_edited = Signal(object)
+    columns_edited = Signal(object, object)
 
     def __init__(self, parent=None, column_source=None):
         self.figure = Figure(layout="constrained")
@@ -41,6 +47,8 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.is_linked = column_source is not None
         self.has_plot = False
         self.columns = {}
+        self.formulas = {}
+        self.plotted_names = set()
         self.generated_body = generate_plot_code()
         self.body = self.generated_body
         self.render()
@@ -52,13 +60,18 @@ class PlotCanvas(FigureCanvasQTAgg):
 
 
     @property
+    def columns_text(self):
+        return columns_code(self.columns, self.formulas)
+
+
+    @property
     def code(self):
-        return columns_code(self.columns) + self.body
+        return self.columns_text + self.body
 
 
     @property
     def generated_code(self):
-        return columns_code(self.columns) + self.generated_body
+        return self.columns_text + self.generated_body
 
 
     def set_plot_theme(self, theme):
@@ -70,6 +83,10 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.has_plot = True
         self.is_linked = self.column_source is not None
         self.columns = data.columns
+        self.formulas = {}
+        self.plotted_names = set(data.columns)
+        if self.is_linked:
+            self.columns, self.formulas = self.look_up_with_formulas(data.columns)
         self.generated_body = generate_plot_code(data, PLOT_STYLES[style], result)
         self.body = self.generated_body
         self.render()
@@ -80,54 +97,100 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.is_linked = False
 
 
+    def look_up(self, names):
+        if self.is_linked:
+            return self.column_source.numeric_columns(names)
+        names = with_inputs(names, self.formulas)
+        return {name: self.columns[name] for name in names if name in self.columns}
+
+
+    def look_up_with_formulas(self, names):
+        columns = self.look_up(names)
+        source = self.column_source if self.is_linked else self
+        formulas = {
+            name: formula
+            for name, formula in source.formulas.items()
+            if name in columns
+        }
+        return columns, formulas
+
+
     def refresh_columns(self):
-        if not self.is_linked or not self.columns:
-            return
-        columns = self.column_source(self.columns)
-        if same_columns(columns, self.columns):
+        if self.is_linked and self.columns:
+            self.replace_columns(*self.look_up_with_formulas(self.columns))
+
+
+    def replace_columns(self, columns, formulas):
+        if same_columns(columns, self.columns) and formulas == self.formulas:
             return
         self.columns = columns
+        self.formulas = formulas
         self.render()
         self.columns_changed.emit()
 
 
     def apply_code(self, code):
-        edited, body, runnable = split_plot_code(code, self.columns)
-        columns = self.merge_columns(edited, body)
+        parts = split_plot_code(code, self.columns, self.look_up)
         try:
-            self.draw_plot(runnable, self.plot_theme, columns)
+            columns, formulas = self.merge_columns(parts)
+            variables = self.draw_plot(parts.runnable, self.plot_theme, columns)
             self.check_drawing()
         except PlotCodeError:
             self.render()
             raise
 
-        before = self.columns
+        edited, new_formulas = self.find_edits(parts, columns)
         self.columns = columns
-        self.body = body
+        self.formulas = formulas
+        self.body = parts.body
         self.draw_idle()
-        self.announce_changes(before)
-
-
-    def merge_columns(self, edited, body):
-        columns = {**self.columns, **edited}
-        if self.is_linked:
-            missing = [name for name in missing_columns(body) if name not in columns]
-            columns.update(self.column_source(missing))
-        return align_columns(columns)
-
-
-    def announce_changes(self, before):
-        if same_columns(before, self.columns):
-            return
-        changed = {
-            name: values
-            for name, values in self.columns.items()
-            if name in before
-            and not same_columns({name: before[name]}, {name: values})
-        }
-        if self.is_linked and changed:
-            self.columns_edited.emit(changed)
+        if self.is_linked and (edited or new_formulas):
+            self.columns_edited.emit(edited, new_formulas)
         self.columns_changed.emit()
+
+        local = [
+            name
+            for name in parts.local_names
+            if as_series(variables.get(name)) is not None
+        ]
+        saved = sort_names({*edited, *new_formulas}) if self.is_linked else []
+        return saved, local
+
+
+    def merge_columns(self, parts):
+        names = column_references(parts.body, self.columns)
+        names |= self.plotted_names | parts.columns.keys() | parts.formulas.keys()
+        for formula in parts.formulas.values():
+            names |= formula_inputs(formula)
+
+        columns, formulas = self.look_up_with_formulas(names)
+        columns.update(parts.columns)
+        formulas = {k: v for k, v in formulas.items() if k not in parts.columns}
+        formulas.update(parts.formulas)
+        try:
+            columns = calculate_all(formulas, columns)
+        except FormulaError as error:
+            raise PlotCodeError(str(error)) from error
+        columns = {name: columns[name] for name in sort_names(columns)}
+        return align_columns(columns), formulas
+
+
+    def find_edits(self, parts, columns):
+        edited = {
+            name: columns[name]
+            for name in parts.columns
+            if name not in self.columns
+            or name in self.formulas
+            or not same_columns(
+                {name: self.columns[name]}, {name: columns[name]}
+            )
+        }
+        new_formulas = {
+            name: formula
+            for name, formula in parts.formulas.items()
+            if self.formulas.get(name) != formula
+        }
+        return edited, new_formulas
 
 
     def check_drawing(self):
@@ -146,7 +209,7 @@ class PlotCanvas(FigureCanvasQTAgg):
 
 
     def runnable_code(self):
-        return "\n" * columns_code(self.columns).count("\n") + self.body
+        return "\n" * self.columns_text.count("\n") + self.body
 
 
     def draw_plot(self, code, theme, columns):
@@ -154,7 +217,7 @@ class PlotCanvas(FigureCanvasQTAgg):
             self.figure.clear()
             self.figure.set_facecolor(theme.background)
             self.axes = self.figure.add_subplot()
-            run_plot_code(code, self.figure, self.axes, theme, columns)
+            return run_plot_code(code, self.figure, self.axes, theme, columns)
 
 
     def show_error(self, error):

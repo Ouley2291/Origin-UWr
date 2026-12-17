@@ -30,6 +30,10 @@ def sample_data(**errors):
     return PlotData(columns, "A", "B", 'It\'s "U"', "I\\n [mA]", **errors)
 
 
+def look_up(table):
+    return lambda names: {name: table[name] for name in names if name in table}
+
+
 def run(code, data=None):
     figure = Figure()
     axes = figure.add_subplot()
@@ -90,19 +94,28 @@ def test_columns_survive_code_round_trip(count):
     columns = {"A": np.arange(count) / 3, "AB": np.full(count, np.nan)}
     code = columns_code(columns) + "ax.plot(A, AB)\n"
 
-    read, body, _ = split_plot_code(code, columns)
+    parts = split_plot_code(code, columns, look_up({}))
 
-    assert body == "ax.plot(A, AB)\n"
+    assert parts.body == "ax.plot(A, AB)\n"
     for name, values in columns.items():
-        np.testing.assert_array_equal(read[name], values)
+        np.testing.assert_array_equal(parts.columns[name], values)
 
 
-def test_only_first_constant_assignment_is_a_column():
-    code = "# note\nA = [1, 2]\nA = A * 2\nB = A + 1\nN = 5"
-    read, body, _ = split_plot_code(code, ["A", "B"])
-    np.testing.assert_array_equal(read["A"], [1, 2])
-    assert list(read) == ["A"]
-    assert body == "# note\nA = A * 2\nB = A + 1\nN = 5"
+def test_code_is_split_into_data_formulas_and_body():
+    code = (
+        "# note\nA = [1, 2]\nC = A*B\nT = 300\nD = A + T\n"
+        "M = A.mean()\nA = A * 2\nE = A + 1\nN = np.arange(2)\nax.plot(C)"
+    )
+    table = {name: np.ones(2) for name in "ABCDEMNT"}
+
+    parts = split_plot_code(code, ["A", "B"], look_up(table))
+
+    assert list(parts.columns) == ["A", "N"]
+    assert parts.formulas == {"C": "A * B"}
+    assert parts.body == (
+        "# note\nT = 300\nD = A + T\nM = A.mean()\nA = A * 2\nE = A + 1\nax.plot(C)"
+    )
+    assert parts.runnable.count("\n") == code.count("\n")
 
 
 @pytest.mark.parametrize(
@@ -110,7 +123,7 @@ def test_only_first_constant_assignment_is_a_column():
 )
 def test_wrong_column_reports_line(code):
     with pytest.raises(PlotCodeError) as caught:
-        split_plot_code(code, ["A"])
+        split_plot_code(code, ["A"], look_up({}))
     assert caught.value.line == 2
 
 
