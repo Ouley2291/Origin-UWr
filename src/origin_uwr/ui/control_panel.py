@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -163,6 +163,11 @@ class ControlPanel(QWidget):
         self.x_error_input.set_uncertainty(settings.x_error)
         self.y_error_input.set_uncertainty(settings.y_error)
         self.style_combo.setCurrentText(settings.style)
+
+
+    def show_theme(self, name):
+        with QSignalBlocker(self.theme_combo):
+            self.theme_combo.setCurrentText(name)
 
 
     def select_theme(self, name):

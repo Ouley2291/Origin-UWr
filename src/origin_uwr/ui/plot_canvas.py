@@ -35,6 +35,7 @@ EXPORT_DPI = 300
 class PlotCanvas(FigureCanvasQTAgg):
     plot_replaced = Signal()
     columns_changed = Signal()
+    code_changed = Signal()
     columns_edited = Signal(object, object)
 
     def __init__(self, parent=None, column_source=None):
@@ -44,7 +45,6 @@ class PlotCanvas(FigureCanvasQTAgg):
 
         self.plot_theme = APP_THEME
         self.column_source = column_source
-        self.is_linked = column_source is not None
         self.has_plot = False
         self.columns = {}
         self.formulas = {}
@@ -52,6 +52,11 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.generated_body = generate_plot_code()
         self.body = self.generated_body
         self.render()
+
+
+    @property
+    def is_linked(self):
+        return self.column_source is not None
 
 
     @property
@@ -81,7 +86,6 @@ class PlotCanvas(FigureCanvasQTAgg):
 
     def plot(self, data, style="Line", result=None):
         self.has_plot = True
-        self.is_linked = self.column_source is not None
         self.columns = data.columns
         self.formulas = {}
         self.plotted_names = set(data.columns)
@@ -93,8 +97,14 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.plot_replaced.emit()
 
 
-    def unlink(self):
-        self.is_linked = False
+    def restore(self, state, theme):
+        self.plot_theme = theme
+        self.has_plot = bool(state.plotted_names)
+        self.plotted_names = set(state.plotted_names)
+        self.columns, self.formulas = self.look_up_with_formulas(state.names)
+        self.generated_body = state.generated_body
+        self.body = state.body
+        self.render()
 
 
     def look_up(self, names):
@@ -147,6 +157,7 @@ class PlotCanvas(FigureCanvasQTAgg):
         if self.is_linked and (edited or new_formulas):
             self.columns_edited.emit(edited, new_formulas)
         self.columns_changed.emit()
+        self.code_changed.emit()
 
         local = [
             name

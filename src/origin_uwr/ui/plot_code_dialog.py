@@ -15,15 +15,10 @@ from ..core import PlotCodeError, remove_column_lines
 from .code_editor import CodeEditor
 from .theme import ERROR, MUTED_TEXT
 
-LINKED_HINT = (
+HINT = (
     "Each table column is a variable: A, B, C…\n"
     "Change the arrays and click Run to update the table. "
     "Add a line like C = A * B to calculate a new column.\n"
-    "Also available: fig, ax, theme, np, math, scipy"
-)
-UNLINKED_HINT = (
-    "This plot uses data from a previous table, "
-    "so changes here do not affect the current one.\n"
     "Also available: fig, ax, theme, np, math, scipy"
 )
 
@@ -41,7 +36,7 @@ class PlotCodeDialog(QDialog):
 
 
     def create_widgets(self):
-        self.hint_label = QLabel()
+        self.hint_label = QLabel(HINT)
         self.hint_label.setWordWrap(True)
         self.hint_label.setStyleSheet(f"color: {MUTED_TEXT};")
         self.editor = CodeEditor()
@@ -99,7 +94,6 @@ class PlotCodeDialog(QDialog):
     def load_code(self):
         self.editor.set_code(self.canvas.code)
         self.columns_text = self.canvas.columns_text
-        self.update_hint()
         self.show_status("")
 
 
@@ -122,11 +116,6 @@ class PlotCodeDialog(QDialog):
 
         self.editor.update_code(new_columns_text + body)
         self.columns_text = new_columns_text
-
-
-    def update_hint(self):
-        linked = self.canvas.is_linked
-        self.hint_label.setText(LINKED_HINT if linked else UNLINKED_HINT)
 
 
     def run_code(self):

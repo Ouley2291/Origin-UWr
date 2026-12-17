@@ -18,7 +18,7 @@ def window(qapp, tmp_path):
     window.refresh_columns()
     window.show()
     yield window
-    window.table.undo_stack.setClean()
+    window.mark_saved()
     window.close()
 
 

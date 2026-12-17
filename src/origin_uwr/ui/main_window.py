@@ -13,16 +13,33 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core import MODELS, fit, read_csv, write_csv
+from ..core import (
+    MODELS,
+    PROJECT_SUFFIX,
+    Dataset,
+    Project,
+    ProjectError,
+    fit,
+    project_from_json,
+    read_csv,
+    write_csv,
+    write_project,
+)
 from .control_panel import ControlPanel
 from .data_table import DataTable
 from .formula_bar import FormulaBar
 from .menu_bar import MenuBar
 from .plot_area import MINIMIZED_WIDTH, PlotArea
 from .plot_themes import ThemeLibrary
+from .project_trust import is_trusted, trust_project
 from .python_window import PythonWindow
 
 CSV_FILTER = "CSV files (*.csv);;All files (*)"
+PROJECT_FILTER = "Origin UWr projects (*.uwr)"
+OPEN_FILTER = (
+    "Projects and data (*.uwr *.csv);;Origin UWr projects (*.uwr);;"
+    "CSV files (*.csv);;All files (*)"
+)
 
 
 class MainWindow(QMainWindow):
@@ -30,7 +47,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.resize(1500, 850)
         self.current_path = None
+        self.data_name = "Untitled"
         self.current_delimiter = ","
+        self.has_other_changes = False
 
         self.create_menu_bar()
         self.create_central_widget()
@@ -91,6 +110,7 @@ class MainWindow(QMainWindow):
         self.menu_bar.open_requested.connect(self.open_file)
         self.menu_bar.save_requested.connect(self.save_file)
         self.menu_bar.save_as_requested.connect(self.save_file_as)
+        self.menu_bar.export_requested.connect(self.export_csv)
         self.menu_bar.python_requested.connect(self.open_python_window)
         self.menu_bar.quit_requested.connect(self.close)
         self.table.undo_stack.cleanChanged.connect(self.on_clean_changed)
@@ -101,6 +121,8 @@ class MainWindow(QMainWindow):
         self.table.data_changed.connect(self.plot_tabs.refresh_columns)
         self.plot_tabs.columns_edited.connect(self.table.write_columns)
         self.plot_tabs.columns_changed.connect(self.update_fit_state)
+        self.plot_tabs.plots_changed.connect(self.mark_changed)
+        self.python_window.script_changed.connect(self.mark_changed)
         self.plot_tabs.plot_selected.connect(self.show_plot_controls)
         self.plot_area.minimized_changed.connect(self.resize_plot_area)
 
@@ -118,7 +140,7 @@ class MainWindow(QMainWindow):
     def show_plot_controls(self, panel):
         if panel.settings is not None:
             self.control_panel.apply_settings(panel.settings)
-        self.control_panel.select_theme(panel.plot_theme.name)
+        self.control_panel.show_theme(panel.plot_theme.name)
 
         if panel.fit_result is None:
             self.control_panel.clear_result()
@@ -140,25 +162,28 @@ class MainWindow(QMainWindow):
 
 
     def update_title(self):
-        name = Path(self.current_path).name if self.current_path else "Untitled"
+        name = Path(self.current_path).name if self.current_path else self.data_name
         self.setWindowTitle(f"{name}[*] - Origin UWr")
 
 
     def on_clean_changed(self, clean):
-        self.setWindowModified(not clean)
+        self.setWindowModified(not clean or self.has_other_changes)
+
+
+    def mark_changed(self):
+        self.has_other_changes = True
+        self.setWindowModified(True)
 
 
     def mark_saved(self):
+        self.has_other_changes = False
         self.table.undo_stack.setClean()
         self.setWindowModified(False)
         self.update_title()
 
 
     def confirm_discard_changes(self):
-        has_unsaved_script = (
-            self.current_path is None and self.python_window.has_script
-        )
-        if not self.isWindowModified() and not has_unsaved_script:
+        if not self.isWindowModified():
             return True
 
         answer = QMessageBox.question(
@@ -177,7 +202,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         if self.confirm_discard_changes():
-            self.python_window.store_project(self.current_path)
             event.accept()
         else:
             event.ignore()
@@ -186,46 +210,83 @@ class MainWindow(QMainWindow):
     def new_table(self):
         if not self.confirm_discard_changes():
             return
-
-        self.python_window.store_project(self.current_path)
-        self.table.reset_table()
-        self.current_path = None
-        self.python_window.load_project(None)
-        self.current_delimiter = ","
-        self.refresh_columns()
-        self.plot_tabs.start_new_data()
-        self.show_plot_controls(self.plot_tabs.current_panel())
-        self.mark_saved()
-        self.statusBar().showMessage("New table")
+        self.show_project(Project(Dataset()), name="Untitled")
+        self.statusBar().showMessage("New project")
 
 
     def open_file(self):
         if not self.confirm_discard_changes():
             return
 
-        path, _ = QFileDialog.getOpenFileName(self, "Open data", "", CSV_FILTER)
-
+        path, _ = QFileDialog.getOpenFileName(self, "Open", "", OPEN_FILTER)
         if not path:
             self.statusBar().showMessage("Cancelled")
             return
 
         try:
-            dataset = read_csv(path)
-        except (OSError, UnicodeDecodeError, csv.Error) as error:
-            QMessageBox.warning(self, "Open data", f"Could not load file:\n{error}")
-            self.statusBar().showMessage("Loading failed")
-            return
+            opened = self.open_path(path)
+        except (OSError, UnicodeDecodeError, csv.Error, ProjectError) as error:
+            QMessageBox.warning(self, "Open", f"Could not open file:\n{error}")
+            opened = False
+        self.statusBar().showMessage(
+            f"Opened {path}" if opened else "The file was not opened"
+        )
 
-        self.python_window.store_project(self.current_path)
-        self.table.show_dataset(dataset)
+
+    def open_path(self, path):
+        if Path(path).suffix.lower() == PROJECT_SUFFIX:
+            return self.open_project(path)
+
+        script = self.python_window.old_script(path)
+        project = Project(read_csv(path), script=script)
+        self.show_project(project, name=Path(path).name)
+        return True
+
+
+    def open_project(self, path):
+        text = Path(path).read_text(encoding="utf-8")
+        project = project_from_json(text)
+        settings = self.theme_library.settings
+        if project.has_code and not is_trusted(settings, path, text):
+            if not self.confirm_trust():
+                return False
+            trust_project(settings, path, text)
+        self.show_project(project, path=path)
+        return True
+
+
+    def confirm_trust(self):
+        answer = QMessageBox.question(
+            self,
+            "Open project",
+            "This project contains Python code and was not saved on this computer, "
+            "or was changed outside the app. The code has full access to your files.\n\n"
+            "Do you trust its author and want to open it?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+
+    def show_project(self, project, path=None, name=""):
         self.current_path = path
-        self.python_window.load_project(path)
-        self.current_delimiter = dataset.delimiter
+        self.data_name = name
+        self.current_delimiter = project.dataset.delimiter
+        self.table.show_dataset(project.dataset, project.formulas)
         self.refresh_columns()
-        self.plot_tabs.start_new_data()
-        self.show_plot_controls(self.plot_tabs.current_panel())
+        self.plot_tabs.restore_state(project.plots, project.current_plot)
+        self.python_window.load_script(project.script)
         self.mark_saved()
-        self.statusBar().showMessage(f"Loaded {dataset.row_count} rows from {path}")
+
+
+    def current_project(self):
+        return Project(
+            dataset=self.table.to_dataset(self.current_delimiter).trimmed(),
+            formulas=self.table.formulas,
+            script=self.python_window.script,
+            plots=self.plot_tabs.save_state(),
+            current_plot=self.plot_tabs.currentIndex(),
+        )
 
 
     def save_file(self):
@@ -235,34 +296,55 @@ class MainWindow(QMainWindow):
 
 
     def save_file_as(self):
+        name = self.current_path or str(
+            Path(self.data_name).with_suffix(PROJECT_SUFFIX)
+        )
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save data", self.current_path or "data.csv", CSV_FILTER
+            self, "Save project", name, PROJECT_FILTER
         )
 
         if not path:
             self.statusBar().showMessage("Cancelled")
             return False
 
-        if not Path(path).suffix:
-            path += ".csv"
+        if Path(path).suffix.lower() != PROJECT_SUFFIX:
+            path += PROJECT_SUFFIX
         return self.write_to(path)
 
 
     def write_to(self, path):
-        dataset = self.table.to_dataset(self.current_delimiter).trimmed()
-
         try:
-            write_csv(path, dataset)
+            text = write_project(path, self.current_project())
         except OSError as error:
-            QMessageBox.warning(self, "Save data", f"Could not save file:\n{error}")
+            QMessageBox.warning(self, "Save project", f"Could not save file:\n{error}")
             self.statusBar().showMessage("Saving failed")
             return False
 
+        trust_project(self.theme_library.settings, path, text)
         self.current_path = path
-        self.python_window.store_project(path)
         self.mark_saved()
-        self.statusBar().showMessage(f"Saved {dataset.row_count} rows to {path}")
+        self.statusBar().showMessage(f"Saved {path}")
         return True
+
+
+    def export_csv(self):
+        name = Path(self.current_path or self.data_name).with_suffix(".csv")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export CSV", str(name), CSV_FILTER
+        )
+        if not path:
+            self.statusBar().showMessage("Cancelled")
+            return
+        if not Path(path).suffix:
+            path += ".csv"
+
+        dataset = self.table.to_dataset(self.current_delimiter).trimmed()
+        try:
+            write_csv(path, dataset)
+        except OSError as error:
+            QMessageBox.warning(self, "Export CSV", f"Could not save file:\n{error}")
+            return
+        self.statusBar().showMessage(f"Exported {dataset.row_count} rows to {path}")
 
 
     def plot_columns(self, settings):

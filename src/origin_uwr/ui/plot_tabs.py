@@ -1,14 +1,16 @@
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QTabWidget
 
 from .plot_panel import PlotPanel
 from .plot_themes import CUSTOM_THEME_NAME
+from .project_state import restore_plot, save_plot
 
 
 class PlotTabs(QTabWidget):
     plot_selected = Signal(object)
     columns_changed = Signal()
     columns_edited = Signal(object, object)
+    plots_changed = Signal()
 
     def __init__(self, theme_library, column_source=None, parent=None):
         super().__init__(parent)
@@ -27,6 +29,7 @@ class PlotTabs(QTabWidget):
     def connect_signals(self):
         self.currentChanged.connect(self.on_current_changed)
         self.tabCloseRequested.connect(self.close_plot)
+        self.tabBar().tabMoved.connect(self.plots_changed)
         self.tabBarDoubleClicked.connect(self.rename_plot)
         self.theme_library.custom_theme_changed.connect(self.update_custom_theme)
 
@@ -40,16 +43,23 @@ class PlotTabs(QTabWidget):
 
 
     def add_plot(self):
+        current = self.current_panel()
+        panel = self.add_panel(self.next_title())
+        if current is not None:
+            panel.set_plot_theme(current.plot_theme)
+        self.setCurrentWidget(panel)
+        self.plots_changed.emit()
+
+
+    def add_panel(self, title):
         panel = PlotPanel(self.theme_library, self.column_source)
         panel.canvas.columns_changed.connect(self.columns_changed)
         panel.canvas.columns_edited.connect(self.columns_edited)
-        current = self.current_panel()
-        if current is not None:
-            panel.set_plot_theme(current.plot_theme)
-
-        index = self.addTab(panel, self.next_title())
+        panel.canvas.code_changed.connect(self.plots_changed)
+        panel.canvas.plot_replaced.connect(self.plots_changed)
+        index = self.addTab(panel, title)
         self.setTabToolTip(index, "Double-click to rename")
-        self.setCurrentIndex(index)
+        return panel
 
 
     def select_or_add(self, title):
@@ -60,6 +70,7 @@ class PlotTabs(QTabWidget):
         if not self.current_panel().is_empty:
             self.add_plot()
         self.setTabText(self.currentIndex(), title)
+        self.plots_changed.emit()
 
 
     def next_title(self):
@@ -78,6 +89,7 @@ class PlotTabs(QTabWidget):
             self.current_panel().set_plot_theme(panel.plot_theme)
             self.plot_selected.emit(self.current_panel())
         panel.deleteLater()
+        self.plots_changed.emit()
 
 
     def rename_plot(self, index):
@@ -92,18 +104,29 @@ class PlotTabs(QTabWidget):
         )
         if accepted and title.strip():
             self.setTabText(index, title.strip())
+            self.plots_changed.emit()
 
 
     def open_code(self):
         self.current_panel().open_code(self.tabText(self.currentIndex()))
 
 
-    def start_new_data(self):
-        for panel in self.panels():
-            if not panel.is_empty:
-                panel.unlink()
-        if not self.current_panel().is_empty:
-            self.add_plot()
+    def save_state(self):
+        return [save_plot(panel, self.tabText(i)) for i, panel in enumerate(self.panels())]
+
+
+    def restore_state(self, states, current=0):
+        old_panels = self.panels()
+        with QSignalBlocker(self):
+            self.clear()
+            for state in states:
+                restore_plot(self.add_panel(state.title), state)
+            if not states:
+                self.add_panel(self.next_title())
+            self.setCurrentIndex(current)
+        for panel in old_panels:
+            panel.deleteLater()
+        self.plot_selected.emit(self.current_panel())
 
 
     def refresh_columns(self):
@@ -113,6 +136,7 @@ class PlotTabs(QTabWidget):
 
     def set_plot_theme(self, theme):
         self.current_panel().set_plot_theme(theme)
+        self.plots_changed.emit()
 
 
     def update_custom_theme(self, theme):

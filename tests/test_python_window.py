@@ -16,11 +16,11 @@ def window(qapp, tmp_path):
     window.table.show_dataset(Dataset(["x", "y"], rows))
     window.refresh_columns()
     window.show()
-    window.python_window.load_project(None)
+    window.python_window.load_script("")
     window.menu_bar.python_action.trigger()
     yield window
     window.python_window.editor.clear()
-    window.table.undo_stack.setClean()
+    window.mark_saved()
     window.close()
 
 
@@ -190,15 +190,15 @@ def test_error_after_plot_restores_table(window):
 
 def test_every_project_has_its_own_code(window, tmp_path, monkeypatch):
     run(window, "print('first')")
-    window.write_to(str(tmp_path / "first.csv"))
+    window.write_to(str(tmp_path / "first.uwr"))
 
     window.new_table()
     assert code(window) == ""
     run(window, "A[0] = 1")
-    window.write_to(str(tmp_path / "second.csv"))
+    window.write_to(str(tmp_path / "second.uwr"))
 
     for name, ending in (("first", "print('first')"), ("second", "A[0] = 1")):
-        path = str(tmp_path / f"{name}.csv")
+        path = str(tmp_path / f"{name}.uwr")
         monkeypatch.setattr(
             QFileDialog, "getOpenFileName", lambda *args, path=path: (path, "")
         )

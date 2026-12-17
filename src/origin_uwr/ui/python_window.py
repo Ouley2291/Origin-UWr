@@ -1,7 +1,7 @@
 import hashlib
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QDialog,
@@ -40,12 +40,15 @@ NO_OUTPUT = "Done. Nothing was printed or changed, use print(...) to show a valu
 
 
 class PythonWindow(QDialog):
+    script_changed = Signal()
+
     def __init__(self, main_window):
         super().__init__(main_window)
         self.main_window = main_window
         self.table = main_window.table
         self.project_text = ""
         self.names = []
+        self.last_script = ""
         self.is_running = False
         self.is_outdated = False
         self.setWindowTitle("Python")
@@ -114,6 +117,7 @@ class PythonWindow(QDialog):
         self.run_button.clicked.connect(self.run_code)
         self.open_button.clicked.connect(self.open_script)
         self.save_button.clicked.connect(self.save_script)
+        self.editor.textChanged.connect(self.on_text_changed)
         self.table.data_changed.connect(self.on_table_changed)
         for shortcut in self.run_shortcuts:
             shortcut.activated.connect(self.run_code)
@@ -164,33 +168,31 @@ class PythonWindow(QDialog):
 
 
     @property
-    def has_script(self):
+    def script(self):
         body = self.body()
-        return body is None or bool(body.strip())
+        return self.editor.toPlainText() if body is None else body
 
 
-    def load_project(self, path):
-        body = self.settings.value(self.script_key(path), "") if path else ""
+    def load_script(self, body):
+        self.last_script = body
         self.project_text = ""
         self.editor.clear()
         self.output.clear()
         self.show_status("")
-        self.show_code(str(body or ""))
+        self.show_code(body)
 
 
-    def store_project(self, path):
-        if not path:
-            return
-        body = self.body()
-        if body is None:
-            body = self.editor.toPlainText()
-        self.settings.setValue(self.script_key(path), body)
+    def old_script(self, csv_path):
+        name = str(Path(csv_path).resolve()).lower()
+        key = hashlib.sha256(name.encode()).hexdigest()
+        return str(self.settings.value(f"{SCRIPTS_KEY}/{key}", "") or "")
 
 
-    @staticmethod
-    def script_key(path):
-        name = str(Path(path).resolve()).lower()
-        return f"{SCRIPTS_KEY}/{hashlib.sha256(name.encode()).hexdigest()}"
+    def on_text_changed(self):
+        script = self.script
+        if script != self.last_script:
+            self.last_script = script
+            self.script_changed.emit()
 
 
     def run_code(self):
@@ -212,7 +214,6 @@ class PythonWindow(QDialog):
                 self.editor.show_error(result.error.line)
             self.show_status(str(result.error), ERROR)
         self.output.setPlainText("\n".join(filter(None, lines)) or NO_OUTPUT)
-        self.store_project(self.main_window.current_path)
 
 
     def open_script(self):

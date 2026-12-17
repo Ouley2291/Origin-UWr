@@ -19,7 +19,7 @@ def window(qapp, tmp_path):
     window.show()
     qapp.processEvents()
     yield window
-    window.table.undo_stack.setClean()
+    window.mark_saved()
     window.close()
 
 
@@ -103,12 +103,13 @@ def test_plotting_restores_minimized_area(window):
     assert not window.plot_area.is_minimized
 
 
-def test_new_table_keeps_existing_plots(window):
+def test_new_project_starts_with_one_empty_plot(window, monkeypatch):
+    monkeypatch.setattr(window, "confirm_discard_changes", lambda: True)
+    window.plot_area.add_button.click()
     window.control_panel.plot_button.click()
     window.new_table()
 
-    assert titles(window) == ["Plot 1", "Plot 2"]
-    assert not window.plot_tabs.widget(0).is_empty
+    assert titles(window) == ["Plot 1"]
     assert window.plot_tabs.current_panel().is_empty
 
 

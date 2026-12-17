@@ -20,7 +20,7 @@ def window(qapp, tmp_path):
     window.control_panel.plot_button.click()
     window.plot_area.code_button.click()
     yield window
-    window.table.undo_stack.setClean()
+    window.mark_saved()
     window.close()
 
 
@@ -146,18 +146,6 @@ def test_every_plot_of_the_table_is_updated(window):
 
     other = window.plot_tabs.widget(1).canvas
     assert other.axes.lines[0].get_ydata()[0] == 5
-
-
-def test_plot_of_previous_table_is_unlinked(window, monkeypatch):
-    monkeypatch.setattr(window, "confirm_discard_changes", lambda: True)
-    window.new_table()
-    edit_cell(window, 0, 0, "50")
-    window.plot_tabs.setCurrentIndex(0)
-
-    assert panel(window).canvas.columns["A"][0] == 1
-    run(window, "[1.0, 2.0, 3.0]", "[9, 2.0, 3.0]")
-    assert panel(window).canvas.axes.lines[0].get_xdata()[0] == 9
-    assert texts(window, 0) == ["50", "", "", ""]
 
 
 def test_fit_is_marked_outdated_until_data_returns(window):

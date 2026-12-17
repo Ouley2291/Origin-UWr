@@ -65,13 +65,6 @@ class PlotPanel(QWidget):
         self.canvas.plot(data, settings.style, result)
 
 
-    def unlink(self):
-        self.settings = None
-        self.canvas.unlink()
-        if self.code_dialog is not None:
-            self.code_dialog.update_hint()
-
-
     def open_code(self, title):
         if self.code_dialog is None:
             self.code_dialog = PlotCodeDialog(self.canvas, self)

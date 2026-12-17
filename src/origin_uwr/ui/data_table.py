@@ -167,12 +167,15 @@ class DataTable(QTableWidget):
         self.show_dataset(Dataset())
 
 
-    def show_dataset(self, dataset):
+    def show_dataset(self, dataset, formulas=None):
         self.undo_stack.clear()
         self.clear()
-        self.formulas = {}
-        self.setRowCount(max(self.default_rows, dataset.row_count))
-        self.setColumnCount(max(self.default_columns, dataset.column_count))
+        self.formulas = dict(formulas or {})
+        formula_rows, formula_columns = self.formula_grid_size()
+        self.setRowCount(max(self.default_rows, dataset.row_count, formula_rows))
+        self.setColumnCount(
+            max(self.default_columns, dataset.column_count, formula_columns)
+        )
         self.column_titles = [
             dataset.column_title(i) for i in range(dataset.column_count)
         ]
@@ -182,6 +185,13 @@ class DataTable(QTableWidget):
         self.fit_column_widths()
         self.setCurrentCell(0, 0)
         self.table_replaced.emit()
+
+
+    def formula_grid_size(self):
+        cells = [split_key(key) for key in self.formulas]
+        rows = max(((row or 0) + 1 for _, row in cells), default=0)
+        columns = max((column_index(name) + 1 for name, _ in cells), default=0)
+        return min(rows, MAX_ROWS), columns
 
 
     def fit_column_widths(self):

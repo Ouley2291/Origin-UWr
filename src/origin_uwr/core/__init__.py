@@ -42,6 +42,15 @@ from .plot_code import (
     split_plot_code,
     standalone_script,
 )
+from .project import (
+    PROJECT_SUFFIX,
+    PlotState,
+    Project,
+    ProjectError,
+    project_from_json,
+    project_to_json,
+    write_project,
+)
 from .script import ScriptResult, run_script
 from .script_code import project_code, remove_project_lines, split_script
 from .script_column import ScriptColumn, ScriptVariables
@@ -50,12 +59,16 @@ from .uncertainty import Uncertainty
 __all__ = [
     "LIBRARIES",
     "MODELS",
+    "PROJECT_SUFFIX",
     "Dataset",
     "FitModel",
     "FitResult",
     "FormulaError",
     "PlotCodeError",
     "PlotData",
+    "PlotState",
+    "Project",
+    "ProjectError",
     "ScriptColumn",
     "ScriptResult",
     "ScriptVariables",
@@ -86,6 +99,8 @@ __all__ = [
     "parse_entry",
     "parse_number",
     "project_code",
+    "project_from_json",
+    "project_to_json",
     "read_csv",
     "remove_column_lines",
     "remove_project_lines",
@@ -101,4 +116,5 @@ __all__ = [
     "to_clipboard_text",
     "with_inputs",
     "write_csv",
+    "write_project",
 ]
