@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .formulas import is_column_name, sort_names, split_key
+from .plot_calls import call_title
 from .plot_code import (
     array_code,
     assigned_name,
@@ -70,11 +71,21 @@ def split_script(code, names, formulas, look_up):
             continue
 
         changed |= stored_names(node) | item_names(node)
-        is_leading = is_leading and isinstance(node, (ast.Import, ast.ImportFrom))
+        is_leading = is_leading and keeps_data(node)
 
     used_lines = statement_lines(tree, nodes)
     return ScriptParts(
         columns, found, remove_lines(code, used_lines), blank_lines(code, used_lines)
+    )
+
+
+def keeps_data(node):
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        return True
+    return (
+        isinstance(node, ast.Expr)
+        and isinstance(node.value, ast.Call)
+        and call_title(node.value) is not None
     )
 
 

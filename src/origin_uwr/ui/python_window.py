@@ -15,7 +15,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import PlotCodeError, project_code, remove_project_lines
+from ..core import (
+    PlotCodeError,
+    project_code,
+    remove_project_lines,
+    replace_plot_call,
+)
 from .code_editor import CodeEditor
 from .script_session import ScriptSession
 from .theme import ERROR, MUTED_TEXT
@@ -180,6 +185,11 @@ class PythonWindow(QDialog):
         self.output.clear()
         self.show_status("")
         self.show_code(body)
+
+
+    def replace_plot_call(self, title, call, append=True):
+        code = self.editor.toPlainText()
+        self.editor.update_code(replace_plot_call(code, title, call, append))
 
 
     def old_script(self, csv_path):

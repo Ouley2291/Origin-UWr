@@ -68,10 +68,24 @@ class PlotPanel(QWidget):
     def open_code(self, title):
         if self.code_dialog is None:
             self.code_dialog = PlotCodeDialog(self.canvas, self)
-        self.code_dialog.setWindowTitle(f"{title} - code")
+        self.show_title(title)
         self.code_dialog.show()
         self.code_dialog.raise_()
         self.code_dialog.activateWindow()
+
+
+    def show_title(self, title):
+        if self.code_dialog is not None:
+            self.code_dialog.setWindowTitle(f"{title} - code")
+
+
+    def shows(self, settings, model_name):
+        shown_model = self.fit_result.model.name if self.fit_result else None
+        return (
+            self.settings == settings
+            and shown_model == model_name
+            and not self.is_fit_outdated
+        )
 
 
     def set_plot_theme(self, theme):

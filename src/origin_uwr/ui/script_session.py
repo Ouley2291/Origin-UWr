@@ -13,6 +13,7 @@ from ..core import (
     column_index,
     column_letter,
     column_references,
+    default_plot_title,
     normalize_formula,
     round_significant,
     run_script,
@@ -207,11 +208,15 @@ class ScriptSession:
             y_error=self.find_error(y_error),
             style=style,
         )
-        names = [column_letter(i) for i in (settings.y_column, settings.x_column)]
-        title = title or " vs ".join(names)
-        result = self.window.draw_plot(settings, model, title)
+        names = [column_letter(i) for i in (settings.x_column, settings.y_column)]
+        title = title or default_plot_title(*names)
         self.plots.append(title)
-        return result
+
+        panel = self.window.plot_tabs.find_panel(title)
+        if panel is not None and panel.shows(settings, model):
+            self.window.plot_tabs.setCurrentWidget(panel)
+            return panel.fit_result
+        return self.window.draw_plot(settings, model, title)
 
 
     @staticmethod

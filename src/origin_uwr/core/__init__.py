@@ -32,6 +32,7 @@ from .formulas import (
     with_inputs,
 )
 from .libraries import LIBRARIES
+from .plot_calls import default_plot_title, plot_call, replace_plot_call
 from .plot_code import (
     PlotCodeError,
     column_references,
@@ -86,6 +87,7 @@ __all__ = [
     "column_letter",
     "column_references",
     "columns_code",
+    "default_plot_title",
     "evaluate_formula",
     "extend_columns",
     "fit",
@@ -98,12 +100,14 @@ __all__ = [
     "number_text",
     "parse_entry",
     "parse_number",
+    "plot_call",
     "project_code",
     "project_from_json",
     "project_to_json",
     "read_csv",
     "remove_column_lines",
     "remove_project_lines",
+    "replace_plot_call",
     "round_significant",
     "run_plot_code",
     "run_script",

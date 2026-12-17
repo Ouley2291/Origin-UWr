@@ -1,3 +1,5 @@
+import re
+
 from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QTabWidget
 
@@ -5,12 +7,16 @@ from .plot_panel import PlotPanel
 from .plot_themes import CUSTOM_THEME_NAME
 from .project_state import restore_plot, save_plot
 
+AUTOMATIC_TITLE = re.compile(r"Plot \d+|[A-Z]{1,2} vs [A-Z]{1,2}( \(\d+\))?")
+
 
 class PlotTabs(QTabWidget):
     plot_selected = Signal(object)
     columns_changed = Signal()
     columns_edited = Signal(object, object)
     plots_changed = Signal()
+    plot_closed = Signal(str)
+    plot_renamed = Signal(object, str, str)
 
     def __init__(self, theme_library, column_source=None, parent=None):
         super().__init__(parent)
@@ -63,13 +69,42 @@ class PlotTabs(QTabWidget):
 
 
     def select_or_add(self, title):
-        for index in range(self.count()):
-            if self.tabText(index) == title:
-                self.setCurrentIndex(index)
-                return
+        panel = self.find_panel(title)
+        if panel is not None:
+            self.setCurrentWidget(panel)
+            return
         if not self.current_panel().is_empty:
             self.add_plot()
-        self.setTabText(self.currentIndex(), title)
+        self.set_title(self.currentIndex(), title)
+
+
+    def find_panel(self, title):
+        for index, panel in enumerate(self.panels()):
+            if self.tabText(index) == title:
+                return panel
+        return None
+
+
+    def current_title(self):
+        return self.tabText(self.currentIndex())
+
+
+    def name_current_plot(self, title):
+        current = self.current_title()
+        if not AUTOMATIC_TITLE.fullmatch(current):
+            return
+        others = {self.tabText(i) for i in range(self.count())} - {current}
+        unique = title
+        number = 2
+        while unique in others:
+            unique = f"{title} ({number})"
+            number += 1
+        self.set_title(self.currentIndex(), unique)
+
+
+    def set_title(self, index, title):
+        self.setTabText(index, title)
+        self.widget(index).show_title(title)
         self.plots_changed.emit()
 
 
@@ -83,6 +118,7 @@ class PlotTabs(QTabWidget):
 
     def close_plot(self, index):
         panel = self.widget(index)
+        title = self.tabText(index)
         self.removeTab(index)
         if self.count() == 0:
             self.add_plot()
@@ -90,6 +126,7 @@ class PlotTabs(QTabWidget):
             self.plot_selected.emit(self.current_panel())
         panel.deleteLater()
         self.plots_changed.emit()
+        self.plot_closed.emit(title)
 
 
     def rename_plot(self, index):
@@ -103,12 +140,13 @@ class PlotTabs(QTabWidget):
             self.tabText(index),
         )
         if accepted and title.strip():
-            self.setTabText(index, title.strip())
-            self.plots_changed.emit()
+            old_title = self.tabText(index)
+            self.set_title(index, title.strip())
+            self.plot_renamed.emit(self.widget(index), old_title, title.strip())
 
 
     def open_code(self):
-        self.current_panel().open_code(self.tabText(self.currentIndex()))
+        self.current_panel().open_code(self.current_title())
 
 
     def save_state(self):

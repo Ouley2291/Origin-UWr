@@ -1,8 +1,8 @@
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
-from origin_uwr.core import Dataset
+from origin_uwr.core import Dataset, Uncertainty
 from origin_uwr.ui import MainWindow
 
 
@@ -256,3 +256,75 @@ def test_loops_work_in_empty_table_and_functions(window, monkeypatch):
 def test_shorter_column_has_no_trailing_gaps(window):
     window.table.enter_text(3, 1, "")
     assert run(window, "print(len(A), len(B), B.mean())") == "4 3 5.0"
+
+
+def body(window):
+    return window.python_window.script
+
+
+def test_plot_button_names_tab_and_writes_code(window):
+    controls = window.control_panel
+    controls.plot_button.click()
+    assert tabs(window) == ["B vs A"]
+    assert body(window) == "plot(A, B, style='Line')\n"
+
+    controls.style_combo.setCurrentText("Scatter")
+    controls.y_error_input.set_uncertainty(Uncertainty.constant(0.5))
+    controls.fit_panel.fit_button.click()
+    line = "fit(A, B, 'Linear', style='Scatter', y_error=0.5)\n"
+    assert body(window) == line
+
+    window.plot_area.add_button.click()
+    controls.plot_button.click()
+    assert tabs(window) == ["B vs A", "B vs A (2)"]
+    second = "plot(A, B, style='Scatter', y_error=0.5, title='B vs A (2)')\n"
+    assert body(window) == line + second
+
+    window.python_window.run_button.click()
+    assert status(window) == "Done"
+    assert tabs(window) == ["B vs A", "B vs A (2)"]
+
+    window.plot_tabs.close_plot(0)
+    assert body(window) == second
+
+
+def test_own_title_is_kept_and_written(window, monkeypatch):
+    window.control_panel.plot_button.click()
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args: ("Ohm", True))
+    window.plot_tabs.rename_plot(0)
+    assert body(window) == "plot(A, B, style='Line', title='Ohm')\n"
+
+    window.control_panel.x_combo.setCurrentIndex(1)
+    window.control_panel.plot_button.click()
+    assert tabs(window) == ["Ohm"]
+    assert body(window) == "plot(B, B, style='Line', title='Ohm')\n"
+
+
+def test_run_keeps_edited_plot_without_asking(window, monkeypatch):
+    window.control_panel.plot_button.click()
+    canvas = window.plot_tabs.current_panel().canvas
+    canvas.apply_code(canvas.code + "ax.set_title('Mine')\n")
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: pytest.fail("asked"))
+    window.python_window.run_button.click()
+    assert canvas.axes.get_title() == "Mine"
+
+
+def test_declined_replacement_does_not_change_code(window, monkeypatch):
+    window.control_panel.plot_button.click()
+    canvas = window.plot_tabs.current_panel().canvas
+    canvas.apply_code(canvas.code + "ax.set_title('Mine')\n")
+    answer = QMessageBox.StandardButton.No
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: answer)
+    window.control_panel.style_combo.setCurrentText("Scatter")
+    window.control_panel.plot_button.click()
+    assert body(window) == "plot(A, B, style='Line')\n"
+
+
+def test_formula_below_plot_line_is_live(window):
+    window.control_panel.plot_button.click()
+    editor = window.python_window.editor
+    editor.set_code(code(window) + "C = A * B\nplot(A, C)")
+    window.python_window.run_button.click()
+    assert status(window) == "Done"
+    assert window.table.formulas == {"C": "A * B"}
+    assert tabs(window) == ["B vs A", "C vs A"]

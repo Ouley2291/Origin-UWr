@@ -19,7 +19,10 @@ from ..core import (
     Dataset,
     Project,
     ProjectError,
+    column_letter,
+    default_plot_title,
     fit,
+    plot_call,
     project_from_json,
     read_csv,
     write_csv,
@@ -122,6 +125,8 @@ class MainWindow(QMainWindow):
         self.plot_tabs.columns_edited.connect(self.table.write_columns)
         self.plot_tabs.columns_changed.connect(self.update_fit_state)
         self.plot_tabs.plots_changed.connect(self.mark_changed)
+        self.plot_tabs.plot_closed.connect(self.on_plot_closed)
+        self.plot_tabs.plot_renamed.connect(self.on_plot_renamed)
         self.python_window.script_changed.connect(self.mark_changed)
         self.plot_tabs.plot_selected.connect(self.show_plot_controls)
         self.plot_area.minimized_changed.connect(self.resize_plot_area)
@@ -349,16 +354,59 @@ class MainWindow(QMainWindow):
 
     def plot_columns(self, settings):
         try:
-            self.draw_plot(settings)
+            self.draw_from_controls(settings)
         except ValueError as error:
             QMessageBox.warning(self, "Plot", str(error))
 
 
     def fit_columns(self, settings, model_name):
         try:
-            self.draw_plot(settings, model_name)
+            self.draw_from_controls(settings, model_name)
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
+
+
+    def draw_from_controls(self, settings, model_name=None):
+        self.draw_plot(settings, model_name)
+        panel = self.plot_tabs.current_panel()
+        if panel.settings is not settings:
+            return
+
+        old_title = self.plot_tabs.current_title()
+        self.plot_tabs.name_current_plot(
+            default_plot_title(
+                column_letter(settings.x_column), column_letter(settings.y_column)
+            )
+        )
+        call = self.plot_code(panel, self.plot_tabs.current_title())
+        self.python_window.replace_plot_call(old_title, call)
+
+
+    @staticmethod
+    def plot_code(panel, title):
+        settings = panel.settings
+        errors = [
+            Dataset.error_source(error)
+            for error in (settings.x_error, settings.y_error)
+        ]
+        return plot_call(
+            column_letter(settings.x_column),
+            column_letter(settings.y_column),
+            settings.style,
+            panel.fit_result.model.name if panel.fit_result else None,
+            *errors,
+            title=title,
+        )
+
+
+    def on_plot_closed(self, title):
+        self.python_window.replace_plot_call(title, None)
+
+
+    def on_plot_renamed(self, panel, old_title, title):
+        if panel.settings is not None:
+            call = self.plot_code(panel, title)
+            self.python_window.replace_plot_call(old_title, call, append=False)
 
 
     def draw_plot(self, settings, model_name=None, title=None):
