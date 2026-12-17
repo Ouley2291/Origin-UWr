@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ..core import PlotCodeError, remove_column_lines, rename_labels
+from ..core import PlotCodeError, remove_column_lines, replace_lines
 from .code_editor import CodeEditor
 from .theme import ERROR, MUTED_TEXT
 
@@ -98,9 +98,9 @@ class PlotCodeDialog(QDialog):
         self.show_status("")
 
 
-    def rename_labels(self, old_labels, new_labels):
+    def rename_labels(self, renamed):
         code = self.editor.toPlainText()
-        self.editor.update_code(rename_labels(code, old_labels, new_labels))
+        self.editor.update_code(replace_lines(code, renamed))
 
 
     def load_columns(self):

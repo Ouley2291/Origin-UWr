@@ -2,11 +2,14 @@ import numpy as np
 
 from ..core import (
     LIBRARIES,
-    MODELS,
+    PLOT_STYLES,
+    Dataset,
     FormulaError,
     PlotCodeError,
+    PlotSettings,
     ScriptResult,
     ScriptVariables,
+    Series,
     Uncertainty,
     align_columns,
     as_series,
@@ -14,7 +17,9 @@ from ..core import (
     column_letter,
     column_references,
     default_plot_title,
+    find_model,
     normalize_formula,
+    propagation_formula,
     round_significant,
     run_script,
     same_columns,
@@ -22,10 +27,23 @@ from ..core import (
     split_key,
     split_script,
 )
-from .control_panel import PlotSettings
-from .plot_canvas import PLOT_STYLES
 
 PREVIEW_LENGTH = 20
+
+
+class SheetColumns:
+    def __init__(self, table):
+        self.table = table
+
+
+    def __getitem__(self, name):
+        letters = [column_letter(i) for i in range(self.table.columnCount())]
+        names = self.table.column_names()
+        if name not in letters:
+            if name not in names:
+                raise KeyError(f"This sheet has no column '{name}'")
+            name = letters[names.index(name)]
+        return align_columns({name: self.table.numeric_columns([name])[name]})[name]
 
 
 class ScriptSession:
@@ -33,7 +51,13 @@ class ScriptSession:
         self.window = window
         self.table = window.table
         self.variables = ScriptVariables(
-            **LIBRARIES, plot=self.plot, fit=self.fit, formula=self.formula, rename=self.rename
+            **LIBRARIES,
+            plot=self.plot,
+            fit=self.fit,
+            formula=self.formula,
+            rename=self.rename,
+            propagate=self.propagate,
+            sheet=self.sheet,
         )
         self.saved = {}
         self.has_changes = False
@@ -189,8 +213,32 @@ class ScriptSession:
         self.renamed.append(f"{column_letter(index)}: {self.table.column_name(index)}")
 
 
+    def propagate(self, column, into, **errors):
+        name = column_letter(self.find_column(column))
+        target = self.find_column(into)
+        sources = {
+            key: Dataset.error_source(self.find_error(error))
+            for key, error in errors.items()
+        }
+        self.save_columns()
+        formula = propagation_formula(name, self.table.formulas, sources)
+        self.start_changes()
+        self.table.write_uncertainty(name, target, formula)
+        letter = column_letter(target)
+        self.changed_names.add(letter)
+        self.load_columns([letter])
+
+
+    def sheet(self, name):
+        names = self.window.sheets.names()
+        if name not in names:
+            raise ValueError(f"There is no sheet '{name}', use: {', '.join(names)}")
+        self.save_columns()
+        return SheetColumns(self.window.sheets.tables()[names.index(name)])
+
+
     def plot(self, x, y, style="Scatter", x_error=None, y_error=None, title=None):
-        self.draw(x, y, style, x_error, y_error, title)
+        self.draw(PlotSettings(self.read_series(x, y, style, x_error, y_error)), title)
 
 
     def fit(
@@ -202,23 +250,59 @@ class ScriptSession:
         x_error=None,
         y_error=None,
         title=None,
+        series=0,
+        x_range=None,
+        residuals=False,
     ):
-        self.check_choice("model", model, MODELS)
-        return self.draw(x, y, style, x_error, y_error, title, model)
-
-
-    def draw(self, x, y, style, x_error, y_error, title, model=None):
-        self.check_choice("style", style, PLOT_STYLES)
-        self.save_columns()
         settings = PlotSettings(
-            x_column=self.find_column(x),
-            y_column=self.find_column(y),
-            x_error=self.find_error(x_error),
-            y_error=self.find_error(y_error),
-            style=style,
+            self.read_series(x, y, style, x_error, y_error),
+            fitted=series,
+            x_range=self.read_x_range(x_range),
+            residuals=bool(residuals),
         )
-        names = [column_letter(i) for i in (settings.x_column, settings.y_column)]
-        title = title or default_plot_title(*names)
+        if series not in range(len(settings.series)):
+            raise ValueError(f"There is no series {series}, the first one is 0")
+        return self.draw(settings, title, find_model(model).name)
+
+
+    @staticmethod
+    def read_x_range(x_range):
+        if x_range is None:
+            return None
+        if not isinstance(x_range, (list, tuple)) or len(x_range) != 2:
+            raise ValueError("x_range needs two values, for example x_range=(0, 5)")
+        low, high = (None if value is None else float(value) for value in x_range)
+        return None if low is None and high is None else (low, high)
+
+
+    def read_series(self, *options):
+        self.save_columns()
+        options = [
+            list(value) if isinstance(value, (list, tuple)) else [value]
+            for value in options
+        ]
+        count = max(len(values) for values in options)
+        if any(len(values) not in (1, count) for values in options):
+            raise ValueError("Give one value for all series or one for each of them")
+        options = [values * (count // len(values)) for values in options]
+
+        series = []
+        for x, y, style, x_error, y_error in zip(*options, strict=True):
+            self.check_choice("style", style, PLOT_STYLES)
+            series.append(
+                Series(
+                    x_column=self.find_column(x),
+                    y_column=self.find_column(y),
+                    x_error=self.find_error(x_error),
+                    y_error=self.find_error(y_error),
+                    style=style,
+                )
+            )
+        return tuple(series)
+
+
+    def draw(self, settings, title, model=None):
+        title = title or default_plot_title(*self.window.letters(settings))
         self.plots.append(title)
 
         panel = self.window.plot_tabs.find_panel(title)

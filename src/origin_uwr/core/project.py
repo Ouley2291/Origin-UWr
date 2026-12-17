@@ -6,14 +6,16 @@ from pathlib import Path
 
 import numpy as np
 
+from .custom_model import find_model
 from .dataset import Dataset
-from .fitting import MODELS, FitResult
+from .fitting import FitResult
 from .formulas import calculation_order, is_column_name, split_key
 from .plot_code import generate_plot_code
+from .table_files import unique_name
 
 PROJECT_SUFFIX = ".uwr"
 PROJECT_FORMAT = "origin-uwr"
-PROJECT_VERSION = 1
+PROJECT_VERSION = 2
 
 
 class ProjectError(ValueError):
@@ -31,21 +33,30 @@ class PlotState:
     plotted_names: list[str] = field(default_factory=list)
     fit_result: FitResult | None = None
     fit_columns: dict[str, np.ndarray] | None = None
+    sheet: int = 0
+
+
+@dataclass
+class Sheet:
+    name: str = "Sheet1"
+    dataset: Dataset = field(default_factory=Dataset)
+    formulas: dict[str, str] = field(default_factory=dict)
+    script: str = ""
 
 
 @dataclass
 class Project:
-    dataset: Dataset
-    formulas: dict[str, str] = field(default_factory=dict)
-    script: str = ""
+    sheets: list[Sheet] = field(default_factory=lambda: [Sheet()])
     plots: list[PlotState] = field(default_factory=list)
     current_plot: int = 0
+    current_sheet: int = 0
 
 
     @property
     def has_code(self):
         default = generate_plot_code()
-        return bool(self.formulas) or any(
+        has_formulas = any(sheet.formulas for sheet in self.sheets)
+        return has_formulas or any(
             code != default
             for plot in self.plots
             for code in (plot.body, plot.generated_body)
@@ -62,17 +73,11 @@ def write_project(path, project):
 
 
 def project_to_json(project):
-    dataset = project.dataset
     data = {
         "format": PROJECT_FORMAT,
         "version": PROJECT_VERSION,
-        "table": {
-            "titles": dataset.header,
-            "rows": dataset.rows,
-            "delimiter": dataset.delimiter,
-            "formulas": project.formulas,
-        },
-        "script": project.script,
+        "sheets": [sheet_to_dict(sheet) for sheet in project.sheets],
+        "current_sheet": project.current_sheet,
         "plots": [plot_to_dict(plot) for plot in project.plots],
         "current_plot": project.current_plot,
     }
@@ -94,19 +99,51 @@ def project_from_json(text):
 
 
 def project_from_dict(data):
-    table = data["table"]
-    dataset = Dataset(
-        header=[as_text(title) for title in table["titles"]],
-        rows=[[as_text(cell) for cell in row] for row in table["rows"]],
-        delimiter=as_text(table["delimiter"]),
-    )
-    plots = [plot_from_dict(plot) for plot in data["plots"]]
+    if data["version"] == 1:
+        data = {**data, "sheets": [{**data, "name": "Sheet1"}], "current_sheet": 0}
+    sheets = []
+    for values in data["sheets"]:
+        sheets.append(sheet_from_dict(values, [sheet.name for sheet in sheets]))
+    if not sheets:
+        raise ValueError("A project needs a sheet")
+
+    plots = [plot_from_dict(plot, len(sheets)) for plot in data["plots"]]
     return Project(
-        dataset=dataset,
+        sheets=sheets,
+        plots=plots,
+        current_plot=limited_index(data["current_plot"], plots),
+        current_sheet=limited_index(data["current_sheet"], sheets),
+    )
+
+
+def limited_index(value, items):
+    return min(max(int(value), 0), max(len(items) - 1, 0))
+
+
+def sheet_to_dict(sheet):
+    return {
+        "name": sheet.name,
+        "table": {
+            "titles": sheet.dataset.header,
+            "rows": sheet.dataset.rows,
+            "delimiter": sheet.dataset.delimiter,
+            "formulas": sheet.formulas,
+        },
+        "script": sheet.script,
+    }
+
+
+def sheet_from_dict(data, used_names):
+    table = data["table"]
+    return Sheet(
+        name=unique_name(as_text(data["name"]), used_names),
+        dataset=Dataset(
+            header=[as_text(title) for title in table["titles"]],
+            rows=[[as_text(cell) for cell in row] for row in table["rows"]],
+            delimiter=as_text(table["delimiter"]),
+        ),
         formulas=check_formulas(table["formulas"]),
         script=as_text(data["script"]),
-        plots=plots,
-        current_plot=min(max(int(data["current_plot"]), 0), max(len(plots) - 1, 0)),
     )
 
 
@@ -134,6 +171,7 @@ def check_names(names):
 def plot_to_dict(plot):
     return {
         "title": plot.title,
+        "sheet": plot.sheet,
         "theme": plot.theme,
         "settings": plot.settings,
         "body": plot.body,
@@ -144,7 +182,10 @@ def plot_to_dict(plot):
     }
 
 
-def plot_from_dict(data):
+def plot_from_dict(data, sheet_count):
+    sheet = int(data.get("sheet", 0))
+    if sheet not in range(sheet_count):
+        raise ValueError("Wrong sheet of a plot")
     result, columns = None, None
     if data["fit"] is not None:
         result, columns = fit_from_dict(data["fit"])
@@ -158,6 +199,7 @@ def plot_from_dict(data):
         plotted_names=check_names(data["plotted_names"]),
         fit_result=result,
         fit_columns=columns,
+        sheet=sheet,
     )
 
 
@@ -171,24 +213,33 @@ def fit_to_dict(plot):
         "chi_squared": to_number(result.chi_squared),
         "degrees_of_freedom": result.degrees_of_freedom,
         "weighting": result.weighting,
+        "x_range": result.x_range,
         "columns": {name: to_list(values) for name, values in plot.fit_columns.items()},
     }
 
 
 def fit_from_dict(data):
     result = FitResult(
-        model=MODELS[data["model"]],
+        model=find_model(as_text(data["model"])),
         parameters=to_array(data["parameters"]),
         errors=to_array(data["errors"]),
         r_squared=float(to_array([data["r_squared"]])[0]),
         chi_squared=None if data["chi_squared"] is None else float(data["chi_squared"]),
         degrees_of_freedom=int(data["degrees_of_freedom"]),
         weighting=as_text(data["weighting"]),
+        x_range=read_range(data.get("x_range")),
     )
     count = len(result.model.parameter_names)
     if len(result.parameters) != count or len(result.errors) != count:
         raise ValueError("Wrong number of fit parameters")
     return result, {name: to_array(values) for name, values in data["columns"].items()}
+
+
+def read_range(values):
+    if values is None:
+        return None
+    low, high = (None if value is None else float(value) for value in values)
+    return low, high
 
 
 def to_number(value):

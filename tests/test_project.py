@@ -8,6 +8,7 @@ from origin_uwr.core import (
     Dataset,
     Project,
     ProjectError,
+    Sheet,
     Uncertainty,
     project_from_json,
     project_to_json,
@@ -31,7 +32,7 @@ def window(qapp, tmp_path):
     window = create_window(tmp_path / "settings.ini")
     rows = [[str(i), f"{2 * i + 1},5", ""] for i in range(1, 7)]
     rows[2][2] = "note"
-    window.show_project(Project(Dataset(["x", "y", ""], rows, ";")), name="data.csv")
+    window.show_project(Project([Sheet(dataset=Dataset(["x", "y", ""], rows, ";"))]), name="data.csv")
     yield window
     window.mark_saved()
     window.close()
@@ -186,7 +187,7 @@ def test_wrong_files_are_rejected(text):
 def test_damaged_project_leaves_current_one(window, tmp_path, monkeypatch):
     path = tmp_path / "bad.uwr"
     data = json.loads(project_to_json(window.current_project()))
-    data["table"]["formulas"] = {"A": "B", "B": "A"}
+    data["sheets"][0]["table"]["formulas"] = {"A": "B", "B": "A"}
     path.write_text(json.dumps(data), encoding="utf-8")
     warnings = []
     monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[2]))

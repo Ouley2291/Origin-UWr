@@ -1,6 +1,6 @@
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from ..core import align_columns, same_columns
+from ..core import align_columns, renamed_lines, same_columns
 from .plot_canvas import PlotCanvas
 from .plot_code_dialog import PlotCodeDialog
 from .plot_toolbar import PlotToolbar
@@ -52,17 +52,25 @@ class PlotPanel(QWidget):
         return self.canvas.plot_theme
 
 
-    def show_plot(self, data, settings):
-        self.settings = settings
-        self.fit_result = None
-        self.canvas.plot(data, settings.style)
-
-
-    def show_fit(self, data, result, settings):
+    def show_plot(self, plots, settings, result=None):
+        fitted = settings.fitted if result is not None else 0
         self.settings = settings
         self.fit_result = result
-        self.fit_columns = data.columns
-        self.canvas.plot(data, settings.style, result)
+        self.fit_columns = None if result is None else plots[fitted].columns
+        others = [
+            (data, series.style_options(number))
+            for number, (data, series) in enumerate(
+                zip(plots, settings.series, strict=True)
+            )
+        ]
+        self.canvas.plot(
+            plots[0],
+            settings.series[0].style,
+            result,
+            others[1:],
+            fitted,
+            settings.residuals,
+        )
 
 
     def open_code(self, title):
@@ -77,13 +85,19 @@ class PlotPanel(QWidget):
     def rename_column(self, column, old_name, names):
         if self.settings is None:
             return
-        axes = (self.settings.x_column, self.settings.y_column)
-        if column in axes:
-            new_labels = [names[axis] for axis in axes]
-            old_labels = [
-                old_name if axis == column else names[axis] for axis in axes
-            ]
-            self.canvas.rename_labels(old_labels, new_labels)
+        if not any(column in series.columns for series in self.settings.series):
+            return
+        old_names = [*names[:column], old_name, *names[column + 1 :]]
+        self.canvas.rename_labels(
+            renamed_lines(self.label_pairs(old_names), self.label_pairs(names))
+        )
+
+
+    def label_pairs(self, names):
+        return [
+            (names[series.x_column], names[series.y_column])
+            for series in self.settings.series
+        ]
 
 
     def show_title(self, title):

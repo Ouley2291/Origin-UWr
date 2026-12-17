@@ -7,15 +7,16 @@ from .plot_panel import PlotPanel
 from .plot_themes import CUSTOM_THEME_NAME
 from .project_state import restore_plot, save_plot
 
-AUTOMATIC_TITLE = re.compile(r"Plot \d+|[A-Z]{1,2} vs [A-Z]{1,2}( \(\d+\))?")
+COLUMNS = r"[A-Z]{1,2}(, [A-Z]{1,2})*"
+AUTOMATIC_TITLE = re.compile(rf"Plot \d+|{COLUMNS} vs {COLUMNS}( \(\d+\))?")
 
 
 class PlotTabs(QTabWidget):
     plot_selected = Signal(object)
     columns_changed = Signal()
-    columns_edited = Signal(object, object)
     plots_changed = Signal()
-    plot_closed = Signal(str)
+    range_picked = Signal(float, float)
+    plot_closed = Signal(object, str)
     plot_renamed = Signal(object, str, str)
 
     def __init__(self, theme_library, column_source=None, parent=None):
@@ -57,12 +58,14 @@ class PlotTabs(QTabWidget):
         self.plots_changed.emit()
 
 
-    def add_panel(self, title):
-        panel = PlotPanel(self.theme_library, self.column_source)
+    def add_panel(self, title, column_source=None):
+        if column_source is None:
+            column_source = self.column_source
+        panel = PlotPanel(self.theme_library, column_source)
         panel.canvas.columns_changed.connect(self.columns_changed)
-        panel.canvas.columns_edited.connect(self.columns_edited)
         panel.canvas.code_changed.connect(self.plots_changed)
         panel.canvas.plot_replaced.connect(self.plots_changed)
+        panel.canvas.range_picked.connect(self.range_picked)
         index = self.addTab(panel, title)
         self.setTabToolTip(index, "Double-click to rename")
         return panel
@@ -78,9 +81,22 @@ class PlotTabs(QTabWidget):
         self.set_title(self.currentIndex(), title)
 
 
+    def is_current_source(self, panel):
+        return panel.canvas.column_source is self.column_source
+
+
+    def prepare_panel(self):
+        panel = self.current_panel()
+        if panel.is_empty:
+            panel.canvas.column_source = self.column_source
+        elif not self.is_current_source(panel):
+            self.add_plot()
+        return self.current_panel()
+
+
     def find_panel(self, title):
         for index, panel in enumerate(self.panels()):
-            if self.tabText(index) == title:
+            if self.tabText(index) == title and self.is_current_source(panel):
                 return panel
         return None
 
@@ -93,7 +109,11 @@ class PlotTabs(QTabWidget):
         current = self.current_title()
         if not AUTOMATIC_TITLE.fullmatch(current):
             return
-        others = {self.tabText(i) for i in range(self.count())} - {current}
+        others = {
+            self.tabText(index)
+            for index, panel in enumerate(self.panels())
+            if self.is_current_source(panel)
+        } - {current}
         unique = title
         number = 2
         while unique in others:
@@ -126,7 +146,15 @@ class PlotTabs(QTabWidget):
             self.plot_selected.emit(self.current_panel())
         panel.deleteLater()
         self.plots_changed.emit()
-        self.plot_closed.emit(title)
+        self.plot_closed.emit(panel, title)
+
+
+    def close_plots_of(self, column_source):
+        with QSignalBlocker(self):
+            for index in reversed(range(self.count())):
+                if self.widget(index).canvas.column_source is column_source:
+                    self.close_plot(index)
+        self.plot_selected.emit(self.current_panel())
 
 
     def rename_plot(self, index):
@@ -149,16 +177,22 @@ class PlotTabs(QTabWidget):
         self.current_panel().open_code(self.current_title())
 
 
-    def save_state(self):
-        return [save_plot(panel, self.tabText(i)) for i, panel in enumerate(self.panels())]
+    def save_state(self, tables):
+        return [
+            save_plot(
+                panel, self.tabText(index), tables.index(panel.canvas.column_source)
+            )
+            for index, panel in enumerate(self.panels())
+        ]
 
 
-    def restore_state(self, states, current=0):
+    def restore_state(self, states, current, tables):
         old_panels = self.panels()
         with QSignalBlocker(self):
             self.clear()
             for state in states:
-                restore_plot(self.add_panel(state.title), state)
+                panel = self.add_panel(state.title, tables[state.sheet])
+                restore_plot(panel, state)
             if not states:
                 self.add_panel(self.next_title())
             self.setCurrentIndex(current)

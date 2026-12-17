@@ -46,6 +46,12 @@ class FitModel:
     parameter_names: tuple[str, ...]
     expression: str
     initial_guess: Callable | None = None
+    variables: tuple[str, ...] = ()
+
+
+    @property
+    def code_names(self):
+        return self.variables or self.parameter_names
 
 
 MODELS = {
@@ -88,6 +94,7 @@ class FitResult:
     chi_squared: float | None = None
     degrees_of_freedom: int = 0
     weighting: str = "unweighted"
+    x_range: tuple[float | None, float | None] | None = None
 
 
     @property
@@ -106,8 +113,16 @@ class FitResult:
         return self.model.function(np.asarray(x, dtype=float), *self.parameters)
 
 
+    def title(self):
+        if self.model.name == self.model.formula:
+            return f"y = {self.model.formula}"
+        return f"{self.model.name}:  y = {self.model.formula}"
+
+
     def summary(self):
-        lines = [f"{self.model.name}:  y = {self.model.formula}", f"({self.weighting})"]
+        lines = [self.title(), f"({self.weighting})"]
+        if self.x_range is not None:
+            lines.append(describe_range(self.x_range))
         for name, value, error in zip(
             self.model.parameter_names, self.parameters, self.errors, strict=True
         ):
@@ -124,22 +139,50 @@ class FitResult:
 EFFECTIVE_VARIANCE_ITERATIONS = 5
 
 
-def fit(model, x, y, y_errors=None, x_errors=None):
+def describe_range(x_range):
+    low, high = x_range
+    if low is None:
+        return f"only x ≤ {high:g}"
+    if high is None:
+        return f"only x ≥ {low:g}"
+    return f"only {low:g} ≤ x ≤ {high:g}"
+
+
+def range_mask(x, x_range):
+    low, high = x_range or (None, None)
+    mask = np.ones(len(x), dtype=bool)
+    if low is not None:
+        mask &= x >= low
+    if high is not None:
+        mask &= x <= high
+    return mask
+
+
+def fit(model, x, y, y_errors=None, x_errors=None, x_range=None):
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
     sigma_y = as_array_or_none(y_errors)
     sigma_x = as_array_or_none(x_errors)
     parameter_count = len(model.parameter_names)
 
+    if x_range is not None:
+        mask = range_mask(x, x_range)
+        x, y = x[mask], y[mask]
+        sigma_x = None if sigma_x is None else sigma_x[mask]
+        sigma_y = None if sigma_y is None else sigma_y[mask]
+
     if len(x) <= parameter_count:
         raise ValueError(
             f"{model.name} fit needs at least {parameter_count + 1} points"
+            f"{'' if x_range is None else ' in the selected range'}"
         )
 
     initial = model.initial_guess(x, y) if model.initial_guess else None
 
     if sigma_x is None:
-        parameters, covariance = run_curve_fit(model, x, y, initial, sigma_y)
+        parameters, covariance = run_curve_fit(
+            model.name, model.function, x, y, initial, sigma_y
+        )
         sigma = sigma_y
     else:
         parameters, covariance, sigma = effective_variance_fit(
@@ -148,6 +191,8 @@ def fit(model, x, y, y_errors=None, x_errors=None):
 
     errors = np.sqrt(np.abs(np.diag(covariance)))
     predicted = model.function(x, *parameters)
+    if not np.all(np.isfinite(predicted)):
+        raise ValueError(f"{model.name} fit did not converge")
 
     return FitResult(
         model=model,
@@ -157,6 +202,7 @@ def fit(model, x, y, y_errors=None, x_errors=None):
         chi_squared=chi_squared(y, predicted, sigma),
         degrees_of_freedom=len(x) - parameter_count,
         weighting=describe_weighting(sigma_x, sigma_y),
+        x_range=x_range,
     )
 
 
@@ -164,12 +210,12 @@ def as_array_or_none(values):
     return None if values is None else np.asarray(values, dtype=float)
 
 
-def run_curve_fit(model, x, y, initial, sigma):
+def run_curve_fit(name, function, x, y, initial, sigma):
     with warnings.catch_warnings(), np.errstate(all="ignore"):
         warnings.simplefilter("ignore", OptimizeWarning)
         try:
             return curve_fit(
-                model.function,
+                function,
                 x,
                 y,
                 p0=initial,
@@ -178,15 +224,19 @@ def run_curve_fit(model, x, y, initial, sigma):
                 maxfev=10_000,
             )
         except RuntimeError as error:
-            raise ValueError(f"{model.name} fit did not converge") from error
+            raise ValueError(f"{name} fit did not converge") from error
 
 
 def effective_variance_fit(model, x, y, initial, sigma_x, sigma_y):
-    parameters, covariance = run_curve_fit(model, x, y, initial, sigma_y)
+    parameters, covariance = run_curve_fit(
+        model.name, model.function, x, y, initial, sigma_y
+    )
 
     for _ in range(EFFECTIVE_VARIANCE_ITERATIONS):
         sigma = effective_sigma(model, x, parameters, sigma_x, sigma_y)
-        parameters, covariance = run_curve_fit(model, x, y, parameters, sigma)
+        parameters, covariance = run_curve_fit(
+            model.name, model.function, x, y, parameters, sigma
+        )
 
     return parameters, covariance, sigma
 

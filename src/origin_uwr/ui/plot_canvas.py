@@ -3,9 +3,11 @@ from dataclasses import asdict
 import matplotlib
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
+from matplotlib.widgets import SpanSelector
 from PySide6.QtCore import Signal
 
 from ..core import (
+    PLOT_STYLES,
     FormulaError,
     PlotCodeError,
     align_columns,
@@ -15,7 +17,7 @@ from ..core import (
     columns_code,
     formula_inputs,
     generate_plot_code,
-    rename_labels,
+    replace_lines,
     run_plot_code,
     same_columns,
     sort_names,
@@ -25,11 +27,6 @@ from ..core import (
 )
 from .plot_themes import APP_THEME
 
-PLOT_STYLES = {
-    "Line": {"linestyle": "-", "marker": ""},
-    "Scatter": {"linestyle": "", "marker": "o"},
-    "Line + markers": {"linestyle": "-", "marker": "o"},
-}
 EXPORT_DPI = 300
 
 
@@ -37,8 +34,8 @@ class PlotCanvas(FigureCanvasQTAgg):
     plot_replaced = Signal()
     columns_changed = Signal()
     code_changed = Signal()
-    labels_changed = Signal(object, object)
-    columns_edited = Signal(object, object)
+    labels_changed = Signal(object)
+    range_picked = Signal(float, float)
 
     def __init__(self, parent=None, column_source=None):
         self.figure = Figure(layout="constrained")
@@ -51,6 +48,7 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.columns = {}
         self.formulas = {}
         self.plotted_names = set()
+        self.range_selector = None
         self.generated_body = generate_plot_code()
         self.body = self.generated_body
         self.render()
@@ -86,26 +84,59 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.render()
 
 
-    def plot(self, data, style="Line", result=None):
+    def plot(
+        self,
+        data,
+        style="Line",
+        result=None,
+        others=(),
+        fitted=0,
+        residuals=False,
+    ):
         self.has_plot = True
-        self.columns = data.columns
+        columns = dict(data.columns)
+        for other, _ in others:
+            columns.update(other.columns)
+        self.columns = align_columns(
+            {name: columns[name] for name in sort_names(columns)}
+        )
         self.formulas = {}
-        self.plotted_names = set(data.columns)
+        self.plotted_names = set(columns)
         if self.is_linked:
-            self.columns, self.formulas = self.look_up_with_formulas(data.columns)
-        self.generated_body = generate_plot_code(data, PLOT_STYLES[style], result)
+            self.columns, self.formulas = self.look_up_with_formulas(columns)
+        self.generated_body = generate_plot_code(
+            data, PLOT_STYLES[style], result, others, fitted, residuals
+        )
         self.body = self.generated_body
         self.render()
         self.plot_replaced.emit()
 
 
-    def rename_labels(self, old_labels, new_labels):
-        self.generated_body = rename_labels(
-            self.generated_body, old_labels, new_labels
-        )
-        self.body = rename_labels(self.body, old_labels, new_labels)
+    def rename_labels(self, renamed):
+        self.generated_body = replace_lines(self.generated_body, renamed)
+        self.body = replace_lines(self.body, renamed)
         self.render()
-        self.labels_changed.emit(old_labels, new_labels)
+        self.labels_changed.emit(renamed)
+
+
+    def pick_range(self):
+        self.range_selector = SpanSelector(
+            self.axes,
+            self.on_range_selected,
+            "horizontal",
+            useblit=True,
+            props={"facecolor": self.plot_theme.fit_color, "alpha": 0.3},
+        )
+
+
+    def on_range_selected(self, low, high):
+        if low == high:
+            return
+        self.range_selector.set_active(False)
+        self.range_selector.set_visible(False)
+        self.range_selector = None
+        self.draw_idle()
+        self.range_picked.emit(low, high)
 
 
     def restore(self, state, theme):
@@ -166,7 +197,7 @@ class PlotCanvas(FigureCanvasQTAgg):
         self.body = parts.body
         self.draw_idle()
         if self.is_linked and (edited or new_formulas):
-            self.columns_edited.emit(edited, new_formulas)
+            self.column_source.write_columns(edited, new_formulas)
         self.columns_changed.emit()
         self.code_changed.emit()
 
@@ -236,6 +267,7 @@ class PlotCanvas(FigureCanvasQTAgg):
 
     def draw_plot(self, code, theme, columns):
         with matplotlib.rc_context(theme.rc()):
+            self.range_selector = None
             self.figure.clear()
             self.figure.set_facecolor(theme.background)
             self.axes = self.figure.add_subplot()

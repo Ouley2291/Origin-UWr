@@ -1,13 +1,11 @@
 import json
 from dataclasses import asdict
 
-from ..core import PlotState, Uncertainty
-from .control_panel import PlotSettings
-from .plot_canvas import PLOT_STYLES
+from ..core import PLOT_STYLES, PlotSettings, PlotState, Series, Uncertainty, read_range
 from .plot_themes import APP_THEME, BUILT_IN_THEMES, CUSTOM_THEME_NAME, theme_from_json
 
 
-def save_plot(panel, title):
+def save_plot(panel, title, sheet=0):
     canvas = panel.canvas
     return PlotState(
         title=title,
@@ -19,6 +17,7 @@ def save_plot(panel, title):
         plotted_names=sorted(canvas.plotted_names),
         fit_result=panel.fit_result,
         fit_columns=panel.fit_columns,
+        sheet=sheet,
     )
 
 
@@ -37,18 +36,33 @@ def read_theme(values):
 
 
 def read_settings(values):
-    if values is None or values.get("style") not in PLOT_STYLES:
+    if values is None:
         return None
     try:
-        return PlotSettings(
-            x_column=int(values["x_column"]),
-            y_column=int(values["y_column"]),
-            x_error=read_uncertainty(values["x_error"]),
-            y_error=read_uncertainty(values["y_error"]),
-            style=values["style"],
+        if "series" not in values:
+            return PlotSettings((read_series(values),))
+        series = tuple(read_series(item) for item in values["series"])
+        settings = PlotSettings(
+            series=series,
+            fitted=int(values["fitted"]),
+            x_range=read_range(values["x_range"]),
+            residuals=bool(values["residuals"]),
         )
     except (KeyError, TypeError, ValueError):
         return None
+    return settings if 0 <= settings.fitted < len(series) else None
+
+
+def read_series(values):
+    if values["style"] not in PLOT_STYLES:
+        raise ValueError(f"Unknown style {values['style']}")
+    return Series(
+        x_column=int(values["x_column"]),
+        y_column=int(values["y_column"]),
+        x_error=read_uncertainty(values["x_error"]),
+        y_error=read_uncertainty(values["y_error"]),
+        style=values["style"],
+    )
 
 
 def read_uncertainty(values):

@@ -39,6 +39,7 @@ from ..core import (
     with_inputs,
 )
 from .column_dialog import ColumnDialog
+from .propagation_dialog import PropagationDialog
 from .table_commands import CellChangeCommand, RenameColumnCommand
 from .theme import ACCENT, RANGE_SELECTION
 
@@ -147,6 +148,9 @@ class DataTable(QTableWidget):
         self.column_action = QAction("Column &name and formula…", self)
         self.column_action.triggered.connect(self.edit_current_column)
         self.addAction(self.column_action)
+        self.propagation_action = QAction("Propagate &uncertainty…", self)
+        self.propagation_action.triggered.connect(self.propagate_uncertainty)
+        self.addAction(self.propagation_action)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
 
 
@@ -470,6 +474,33 @@ class DataTable(QTableWidget):
         width = self.horizontalHeader().sectionSizeHint(column)
         self.setColumnWidth(column, max(self.columnWidth(column), width))
         self.column_renamed.emit(column, old_name, self.column_name(column))
+
+
+    def propagate_uncertainty(self):
+        if not any(split_key(key)[1] is None for key in self.formulas):
+            QMessageBox.information(
+                self,
+                "Propagate uncertainty",
+                "Calculate a column first, for example C = A * B.",
+            )
+            return
+        PropagationDialog(self, self).exec()
+
+
+    def write_uncertainty(self, name, target, formula):
+        letter = column_letter(target)
+        if letter in with_inputs([name], self.formulas):
+            raise FormulaError(f"{name} is calculated from {letter}, use another column")
+        if letter in formula_inputs(formula):
+            raise FormulaError(f"{letter} holds an uncertainty, use another column")
+
+        title = f"Δ{self.column_name(column_index(name))}"
+        self.undo_stack.beginMacro("Propagate uncertainty")
+        try:
+            self.set_formula(letter, formula)
+            self.rename_column(target, title)
+        finally:
+            self.undo_stack.endMacro()
 
 
     def set_formula(self, name, text):

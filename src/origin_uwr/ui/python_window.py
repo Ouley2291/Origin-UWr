@@ -28,9 +28,10 @@ from .theme import ERROR, MUTED_TEXT
 SCRIPTS_KEY = "python/scripts"
 SCRIPT_FILTER = "Python script (*.py);;All files (*)"
 HINT = (
-    "The data of this project is at the top and follows the table. "
+    "The data of this sheet is at the top and follows the table. "
     "Write your code below it and click Run.\n"
-    "plot(A, B)   fit(A, B, 'Linear')   formula('C', 'A * B')   rename(C, 'P [W]')   print()\n"
+    "plot(A, [B, C])   fit(A, B, 'a * x + b')   formula('C', 'A * B')\n"
+    "propagate(C, 'D', A=0.1, B=0.2)   rename(C, 'P [W]')   sheet('Sheet2')['A']\n"
     "Ready to use: np, math, scipy, statistics, random. Others need import."
 )
 EXAMPLE = """\
@@ -50,11 +51,11 @@ class PythonWindow(QDialog):
     def __init__(self, main_window):
         super().__init__(main_window)
         self.main_window = main_window
-        self.table = main_window.table
         self.project_text = ""
         self.names = []
         self.last_script = ""
         self.is_running = False
+        self.is_loading = False
         self.is_outdated = False
         self.setWindowTitle("Python")
         self.resize(680, 700)
@@ -62,6 +63,11 @@ class PythonWindow(QDialog):
         self.create_widgets()
         self.create_layout()
         self.connect_signals()
+
+
+    @property
+    def table(self):
+        return self.main_window.table
 
 
     @property
@@ -123,7 +129,6 @@ class PythonWindow(QDialog):
         self.open_button.clicked.connect(self.open_script)
         self.save_button.clicked.connect(self.save_script)
         self.editor.textChanged.connect(self.on_text_changed)
-        self.table.data_changed.connect(self.on_table_changed)
         for shortcut in self.run_shortcuts:
             shortcut.activated.connect(self.run_code)
 
@@ -179,12 +184,14 @@ class PythonWindow(QDialog):
 
 
     def load_script(self, body):
-        self.last_script = body
+        self.is_loading = True
         self.project_text = ""
         self.editor.clear()
         self.output.clear()
         self.show_status("")
         self.show_code(body)
+        self.last_script = self.script
+        self.is_loading = False
 
 
     def replace_plot_call(self, title, call, append=True):
@@ -199,6 +206,8 @@ class PythonWindow(QDialog):
 
 
     def on_text_changed(self):
+        if self.is_loading:
+            return
         script = self.script
         if script != self.last_script:
             self.last_script = script

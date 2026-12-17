@@ -8,8 +8,9 @@ from .columns import (
     same_columns,
 )
 from .csv_io import read_csv, write_csv
+from .custom_model import custom_model, find_model
 from .dataset import Dataset, PlotData, XYData
-from .fitting import MODELS, FitModel, FitResult, fit
+from .fitting import MODELS, FitModel, FitResult, fit, range_mask
 from .formulas import (
     FormulaError,
     as_series,
@@ -39,28 +40,35 @@ from .plot_code import (
     columns_code,
     generate_plot_code,
     remove_column_lines,
-    rename_labels,
+    renamed_lines,
+    replace_lines,
     run_plot_code,
     split_plot_code,
     standalone_script,
 )
+from .plot_settings import PLOT_STYLES, PlotSettings, Series
 from .project import (
     PROJECT_SUFFIX,
     PlotState,
     Project,
     ProjectError,
+    Sheet,
     project_from_json,
     project_to_json,
+    read_range,
     write_project,
 )
+from .propagation import measured_columns, propagation_formula
 from .script import ScriptResult, run_script
 from .script_code import project_code, remove_project_lines, split_script
 from .script_column import ScriptColumn, ScriptVariables
+from .table_files import read_tables, unique_name
 from .uncertainty import Uncertainty
 
 __all__ = [
     "LIBRARIES",
     "MODELS",
+    "PLOT_STYLES",
     "PROJECT_SUFFIX",
     "Dataset",
     "FitModel",
@@ -68,12 +76,15 @@ __all__ = [
     "FormulaError",
     "PlotCodeError",
     "PlotData",
+    "PlotSettings",
     "PlotState",
     "Project",
     "ProjectError",
     "ScriptColumn",
     "ScriptResult",
     "ScriptVariables",
+    "Series",
+    "Sheet",
     "Uncertainty",
     "XYData",
     "align_columns",
@@ -88,15 +99,18 @@ __all__ = [
     "column_letter",
     "column_references",
     "columns_code",
+    "custom_model",
     "default_plot_title",
     "evaluate_formula",
     "extend_columns",
+    "find_model",
     "fit",
     "formula_inputs",
     "from_clipboard_text",
     "generate_plot_code",
     "is_column_name",
     "is_constant_entry",
+    "measured_columns",
     "normalize_formula",
     "number_text",
     "parse_entry",
@@ -105,10 +119,15 @@ __all__ = [
     "project_code",
     "project_from_json",
     "project_to_json",
+    "propagation_formula",
+    "range_mask",
     "read_csv",
+    "read_range",
+    "read_tables",
     "remove_column_lines",
     "remove_project_lines",
-    "rename_labels",
+    "renamed_lines",
+    "replace_lines",
     "replace_plot_call",
     "round_significant",
     "run_plot_code",
@@ -120,6 +139,7 @@ __all__ = [
     "split_script",
     "standalone_script",
     "to_clipboard_text",
+    "unique_name",
     "with_inputs",
     "write_csv",
     "write_project",

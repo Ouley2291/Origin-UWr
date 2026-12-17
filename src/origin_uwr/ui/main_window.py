@@ -1,4 +1,6 @@
 import csv
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -9,39 +11,44 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QScrollArea,
     QSplitter,
-    QVBoxLayout,
-    QWidget,
 )
 
 from ..core import (
-    MODELS,
     PROJECT_SUFFIX,
     Dataset,
+    PlotSettings,
     Project,
-    ProjectError,
+    Sheet,
     column_letter,
     default_plot_title,
+    find_model,
     fit,
     plot_call,
     project_from_json,
-    read_csv,
+    read_tables,
+    replace_plot_call,
     write_csv,
     write_project,
 )
 from .control_panel import ControlPanel
-from .data_table import DataTable
-from .formula_bar import FormulaBar
 from .menu_bar import MenuBar
 from .plot_area import MINIMIZED_WIDTH, PlotArea
 from .plot_themes import ThemeLibrary
 from .project_trust import is_trusted, trust_project
 from .python_window import PythonWindow
+from .sheet_tabs import SheetTabs
 
 CSV_FILTER = "CSV files (*.csv);;All files (*)"
 PROJECT_FILTER = "Origin UWr projects (*.uwr)"
 OPEN_FILTER = (
-    "Projects and data (*.uwr *.csv);;Origin UWr projects (*.uwr);;"
-    "CSV files (*.csv);;All files (*)"
+    "Projects and data (*.uwr *.xlsx *.xlsm *.csv);;Origin UWr projects (*.uwr);;"
+    "Excel files (*.xlsx *.xlsm);;CSV files (*.csv);;All files (*)"
+)
+IMPORT_FILTER = "Data files (*.xlsx *.xlsm *.csv);;All files (*)"
+OTHER_SHEET = (
+    "All series of one plot must come from the same sheet.\n\n"
+    "You can copy the data here first, for example in the Python window:\n"
+    "C = sheet('Sheet1')['B']"
 )
 
 
@@ -51,15 +58,15 @@ class MainWindow(QMainWindow):
         self.resize(1500, 850)
         self.current_path = None
         self.data_name = "Untitled"
-        self.current_delimiter = ","
+        self.active_page = None
         self.has_other_changes = False
 
         self.create_menu_bar()
         self.create_central_widget()
-        self.menu_bar.add_edit_menu(self.table.actions())
         self.python_window = PythonWindow(self)
         self.connect_signals()
-        self.refresh_columns()
+        self.connect_sheet(self.sheets.page)
+        self.on_sheet_selected()
         self.mark_saved()
 
         self.statusBar().showMessage("Ready")
@@ -71,31 +78,20 @@ class MainWindow(QMainWindow):
 
 
     def create_central_widget(self):
-        self.table = DataTable()
-        self.formula_bar = FormulaBar(self.table)
+        self.sheets = SheetTabs()
         self.theme_library = ThemeLibrary(parent=self)
         self.plot_area = PlotArea(self.theme_library, self.table)
         self.plot_tabs = self.plot_area.tabs
         self.control_panel = ControlPanel(self.theme_library)
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
-        self.splitter.addWidget(self.create_table_area())
+        self.splitter.addWidget(self.sheets)
         self.splitter.addWidget(self.plot_area)
         self.splitter.addWidget(self.wrap_in_scroll_area(self.control_panel))
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setCollapsible(1, False)
         self.splitter.setSizes([480, 680, 340])
         self.setCentralWidget(self.splitter)
-
-
-    def create_table_area(self):
-        area = QWidget()
-        layout = QVBoxLayout(area)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.formula_bar)
-        layout.addWidget(self.table, stretch=1)
-        return area
 
 
     @staticmethod
@@ -116,14 +112,17 @@ class MainWindow(QMainWindow):
         self.menu_bar.export_requested.connect(self.export_csv)
         self.menu_bar.python_requested.connect(self.open_python_window)
         self.menu_bar.quit_requested.connect(self.close)
-        self.table.undo_stack.cleanChanged.connect(self.on_clean_changed)
-        self.table.columns_changed.connect(self.refresh_columns)
+        self.menu_bar.import_requested.connect(self.import_sheets)
+        self.sheets.sheet_added.connect(self.connect_sheet)
+        self.sheets.sheet_selected.connect(self.on_sheet_selected)
+        self.sheets.sheet_closing.connect(self.on_sheet_closing)
+        self.sheets.sheets_changed.connect(self.on_sheets_changed)
         self.control_panel.plot_requested.connect(self.plot_columns)
+        self.control_panel.add_requested.connect(self.add_series)
+        self.control_panel.range_requested.connect(self.pick_range)
+        self.plot_tabs.range_picked.connect(self.on_range_picked)
         self.control_panel.fit_requested.connect(self.fit_columns)
         self.control_panel.plot_theme_changed.connect(self.plot_tabs.set_plot_theme)
-        self.table.column_renamed.connect(self.on_column_renamed)
-        self.table.data_changed.connect(self.plot_tabs.refresh_columns)
-        self.plot_tabs.columns_edited.connect(self.table.write_columns)
         self.plot_tabs.columns_changed.connect(self.update_fit_state)
         self.plot_tabs.plots_changed.connect(self.mark_changed)
         self.plot_tabs.plot_closed.connect(self.on_plot_closed)
@@ -131,6 +130,67 @@ class MainWindow(QMainWindow):
         self.python_window.script_changed.connect(self.mark_changed)
         self.plot_tabs.plot_selected.connect(self.show_plot_controls)
         self.plot_area.minimized_changed.connect(self.resize_plot_area)
+
+
+    @property
+    def table(self):
+        return self.sheets.page.table
+
+
+    @property
+    def formula_bar(self):
+        return self.sheets.page.formula_bar
+
+
+    def connect_sheet(self, page):
+        table = page.table
+        table.undo_stack.cleanChanged.connect(self.on_clean_changed)
+        table.columns_changed.connect(partial(self.on_columns_changed, table))
+        table.column_renamed.connect(partial(self.on_column_renamed, table))
+        table.data_changed.connect(partial(self.on_data_changed, table))
+
+
+    def on_columns_changed(self, table):
+        if table is self.table:
+            self.refresh_columns()
+
+
+    def on_data_changed(self, table):
+        self.plot_tabs.refresh_columns()
+        if table is self.table:
+            self.python_window.on_table_changed()
+
+
+    def on_sheet_selected(self):
+        self.keep_script()
+        self.active_page = self.sheets.page
+        self.plot_tabs.column_source = self.table
+        self.menu_bar.show_edit_actions(self.table.actions())
+        self.refresh_columns()
+        self.python_window.load_script(self.active_page.script)
+        self.show_sheet_name()
+
+        panel = self.plot_tabs.current_panel()
+        if self.plot_tabs.is_current_source(panel):
+            self.show_plot_controls(panel)
+
+
+    def keep_script(self):
+        if self.active_page is not None:
+            self.active_page.script = self.python_window.script
+
+
+    def show_sheet_name(self):
+        self.python_window.setWindowTitle(f"Python - {self.sheets.current_name()}")
+
+
+    def on_sheet_closing(self, page):
+        self.plot_tabs.close_plots_of(page.table)
+
+
+    def on_sheets_changed(self):
+        self.show_sheet_name()
+        self.mark_changed()
 
 
     def open_python_window(self):
@@ -143,22 +203,31 @@ class MainWindow(QMainWindow):
         self.control_panel.set_columns(self.table.column_names())
 
 
-    def on_column_renamed(self, column, old_name, new_name):
-        self.control_panel.rename_column(column, new_name)
-        names = self.table.column_names()
+    def on_column_renamed(self, table, column, old_name, new_name):
+        if table is self.table:
+            self.control_panel.rename_column(column, new_name)
+        names = table.column_names()
         for panel in self.plot_tabs.panels():
-            panel.rename_column(column, old_name, names)
+            if panel.canvas.column_source is table:
+                panel.rename_column(column, old_name, names)
 
 
     def show_plot_controls(self, panel):
+        if panel.settings is not None and not self.plot_tabs.is_current_source(panel):
+            self.sheets.setCurrentWidget(
+                self.sheets.find_page(panel.canvas.column_source)
+            )
+            return
         if panel.settings is not None:
-            self.control_panel.apply_settings(panel.settings)
+            self.control_panel.apply_series(panel.settings.fitted_series)
         self.control_panel.show_theme(panel.plot_theme.name)
 
         if panel.fit_result is None:
             self.control_panel.clear_result()
         else:
-            self.control_panel.show_fit_result(panel.fit_result)
+            self.control_panel.show_fit_result(
+                panel.fit_result, panel.settings is not None and panel.settings.residuals
+            )
         self.update_fit_state()
 
 
@@ -179,8 +248,9 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{name}[*] - Origin UWr")
 
 
-    def on_clean_changed(self, clean):
-        self.setWindowModified(not clean or self.has_other_changes)
+    def on_clean_changed(self, *args):
+        is_clean = all(table.undo_stack.isClean() for table in self.sheets.tables())
+        self.setWindowModified(not is_clean or self.has_other_changes)
 
 
     def mark_changed(self):
@@ -190,7 +260,8 @@ class MainWindow(QMainWindow):
 
     def mark_saved(self):
         self.has_other_changes = False
-        self.table.undo_stack.setClean()
+        for table in self.sheets.tables():
+            table.undo_stack.setClean()
         self.setWindowModified(False)
         self.update_title()
 
@@ -223,7 +294,7 @@ class MainWindow(QMainWindow):
     def new_table(self):
         if not self.confirm_discard_changes():
             return
-        self.show_project(Project(Dataset()), name="Untitled")
+        self.show_project(Project(), name="Untitled")
         self.statusBar().showMessage("New project")
 
 
@@ -238,7 +309,7 @@ class MainWindow(QMainWindow):
 
         try:
             opened = self.open_path(path)
-        except (OSError, UnicodeDecodeError, csv.Error, ProjectError) as error:
+        except (OSError, ValueError, csv.Error) as error:
             QMessageBox.warning(self, "Open", f"Could not open file:\n{error}")
             opened = False
         self.statusBar().showMessage(
@@ -250,10 +321,33 @@ class MainWindow(QMainWindow):
         if Path(path).suffix.lower() == PROJECT_SUFFIX:
             return self.open_project(path)
 
-        script = self.python_window.old_script(path)
-        project = Project(read_csv(path), script=script)
-        self.show_project(project, name=Path(path).name)
+        sheets = self.read_sheets(path)
+        sheets[0].script = self.python_window.old_script(path)
+        self.show_project(Project(sheets), name=Path(path).name)
         return True
+
+
+    @staticmethod
+    def read_sheets(path):
+        return [Sheet(name, dataset) for name, dataset in read_tables(path).items()]
+
+
+    def import_sheets(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import as sheets", "", IMPORT_FILTER
+        )
+        if not path:
+            self.statusBar().showMessage("Cancelled")
+            return
+        try:
+            sheets = self.read_sheets(path)
+        except (OSError, ValueError, csv.Error) as error:
+            QMessageBox.warning(self, "Import", f"Could not open file:\n{error}")
+            return
+        self.sheets.add_sheets(sheets)
+        self.statusBar().showMessage(
+            f"Imported {', '.join(sheet.name for sheet in sheets)}"
+        )
 
 
     def open_project(self, path):
@@ -284,21 +378,30 @@ class MainWindow(QMainWindow):
     def show_project(self, project, path=None, name=""):
         self.current_path = path
         self.data_name = name
-        self.current_delimiter = project.dataset.delimiter
-        self.table.show_dataset(project.dataset, project.formulas)
-        self.refresh_columns()
-        self.plot_tabs.restore_state(project.plots, project.current_plot)
-        self.python_window.load_script(project.script)
+        self.active_page = None
+        self.sheets.replace_sheets(project.sheets)
+        self.plot_tabs.column_source = self.table
+        self.plot_tabs.restore_state(
+            project.plots, project.current_plot, self.sheets.tables()
+        )
+        self.sheets.setCurrentIndex(project.current_sheet)
+        self.on_sheet_selected()
         self.mark_saved()
 
 
     def current_project(self):
+        self.keep_script()
+        sheets = [
+            page.to_sheet(name)
+            for page, name in zip(
+                self.sheets.pages(), self.sheets.names(), strict=True
+            )
+        ]
         return Project(
-            dataset=self.table.to_dataset(self.current_delimiter).trimmed(),
-            formulas=self.table.formulas,
-            script=self.python_window.script,
-            plots=self.plot_tabs.save_state(),
+            sheets=sheets,
+            plots=self.plot_tabs.save_state(self.sheets.tables()),
             current_plot=self.plot_tabs.currentIndex(),
+            current_sheet=self.sheets.currentIndex(),
         )
 
 
@@ -342,6 +445,8 @@ class MainWindow(QMainWindow):
 
     def export_csv(self):
         name = Path(self.current_path or self.data_name).with_suffix(".csv")
+        if self.sheets.count() > 1:
+            name = name.with_name(f"{name.stem} {self.sheets.current_name()}.csv")
         path, _ = QFileDialog.getSaveFileName(
             self, "Export CSV", str(name), CSV_FILTER
         )
@@ -351,7 +456,7 @@ class MainWindow(QMainWindow):
         if not Path(path).suffix:
             path += ".csv"
 
-        dataset = self.table.to_dataset(self.current_delimiter).trimmed()
+        dataset = self.table.to_dataset(self.sheets.page.delimiter).trimmed()
         try:
             write_csv(path, dataset)
         except OSError as error:
@@ -369,9 +474,58 @@ class MainWindow(QMainWindow):
 
     def fit_columns(self, settings, model_name):
         try:
-            self.draw_from_controls(settings, model_name)
+            self.draw_from_controls(self.keep_other_series(settings), model_name)
         except ValueError as error:
             QMessageBox.warning(self, "Fit", str(error))
+
+
+    def add_series(self, series):
+        panel = self.plot_tabs.current_panel()
+        settings = panel.settings
+        if settings is not None and not self.plot_tabs.is_current_source(panel):
+            QMessageBox.warning(self, "Add to plot", OTHER_SHEET)
+            return
+        if settings is None:
+            self.plot_columns(PlotSettings((series,)))
+            return
+        result = panel.fit_result
+        try:
+            self.draw_from_controls(
+                settings.with_series(series), result.model.name if result else None
+            )
+        except ValueError as error:
+            QMessageBox.warning(self, "Add to plot", str(error))
+            return
+        self.control_panel.apply_series(series)
+
+
+    def keep_other_series(self, settings):
+        panel = self.plot_tabs.current_panel()
+        shown = panel.settings if self.plot_tabs.is_current_source(panel) else None
+        series = settings.series[0]
+        if shown is None or shown.find(series.columns) is None:
+            return settings
+        return replace(
+            settings,
+            series=shown.with_series(series).series,
+            fitted=shown.find(series.columns),
+        )
+
+
+    def pick_range(self):
+        panel = self.plot_tabs.current_panel()
+        if not panel.canvas.has_plot:
+            self.statusBar().showMessage("Plot the data first, then pick the range")
+            return
+        self.plot_area.restore()
+        panel.canvas.pick_range()
+        self.statusBar().showMessage("Drag across the plot to choose the X range")
+
+
+    def on_range_picked(self, low, high):
+        x_range = tuple(float(f"{value:.4g}") for value in (low, high))
+        self.control_panel.fit_panel.show_range(x_range)
+        self.statusBar().showMessage("Range selected, now click Fit")
 
 
     def draw_from_controls(self, settings, model_name=None):
@@ -381,72 +535,83 @@ class MainWindow(QMainWindow):
             return
 
         old_title = self.plot_tabs.current_title()
-        self.plot_tabs.name_current_plot(
-            default_plot_title(
-                column_letter(settings.x_column), column_letter(settings.y_column)
-            )
-        )
+        self.plot_tabs.name_current_plot(default_plot_title(*self.letters(settings)))
         call = self.plot_code(panel, self.plot_tabs.current_title())
         self.python_window.replace_plot_call(old_title, call)
 
 
     @staticmethod
-    def plot_code(panel, title):
-        settings = panel.settings
-        errors = [
-            Dataset.error_source(error)
-            for error in (settings.x_error, settings.y_error)
-        ]
-        return plot_call(
-            column_letter(settings.x_column),
-            column_letter(settings.y_column),
-            settings.style,
-            panel.fit_result.model.name if panel.fit_result else None,
-            *errors,
-            title=title,
+    def letters(settings):
+        return (
+            [column_letter(series.x_column) for series in settings.series],
+            [column_letter(series.y_column) for series in settings.series],
         )
 
 
-    def on_plot_closed(self, title):
-        self.python_window.replace_plot_call(title, None)
+    def plot_code(self, panel, title):
+        settings = panel.settings
+        return plot_call(
+            *self.letters(settings),
+            [series.style for series in settings.series],
+            panel.fit_result.model.name if panel.fit_result else None,
+            [Dataset.error_source(series.x_error) for series in settings.series],
+            [Dataset.error_source(series.y_error) for series in settings.series],
+            title,
+            settings.fitted,
+            settings.x_range,
+            settings.residuals,
+        )
+
+
+    def replace_plot_call(self, panel, title, call, append=True):
+        page = self.sheets.find_page(panel.canvas.column_source)
+        if page is self.active_page:
+            self.python_window.replace_plot_call(title, call, append)
+        else:
+            page.script = replace_plot_call(page.script, title, call, append)
+
+
+    def on_plot_closed(self, panel, title):
+        self.replace_plot_call(panel, title, None)
 
 
     def on_plot_renamed(self, panel, old_title, title):
         if panel.settings is not None:
             call = self.plot_code(panel, title)
-            self.python_window.replace_plot_call(old_title, call, append=False)
+            self.replace_plot_call(panel, old_title, call, append=False)
 
 
     def draw_plot(self, settings, model_name=None, title=None):
-        points, data = self.read_data(settings)
-        result = self.fit_points(points, model_name) if model_name else None
+        points, plots = self.read_data(settings)
+        result = None
+        if model_name is not None:
+            result = self.fit_points(points[settings.fitted], model_name, settings)
 
         if title:
             self.plot_tabs.select_or_add(title)
+        self.plot_tabs.prepare_panel()
         if not self.confirm_replace_code():
             return result
 
         self.plot_area.restore()
         panel = self.plot_tabs.current_panel()
-        if result is None:
-            panel.show_plot(data, settings)
-            status = f"Plotted {points.point_count} points"
-        else:
-            panel.show_fit(data, result, settings)
-            status = self.fit_status(model_name, result)
+        panel.show_plot(plots, settings, result)
         self.show_plot_controls(panel)
-        self.statusBar().showMessage(status)
+        self.statusBar().showMessage(
+            self.fit_status(result) if result else self.plot_status(points)
+        )
         return result
 
 
     @staticmethod
-    def fit_points(points, model_name):
+    def fit_points(points, model_name, settings):
         return fit(
-            MODELS[model_name],
+            find_model(model_name),
             points.x,
             points.y,
             points.y_errors,
             points.x_errors,
+            settings.x_range,
         )
 
 
@@ -464,18 +629,26 @@ class MainWindow(QMainWindow):
 
     def read_data(self, settings):
         dataset = self.table.to_dataset()
-        selection = (
-            settings.x_column,
-            settings.y_column,
-            settings.x_error,
-            settings.y_error,
+        selections = [
+            (*series.columns, series.x_error, series.y_error)
+            for series in settings.series
+        ]
+        return (
+            [dataset.xy_data(*selection) for selection in selections],
+            [dataset.plot_data(*selection) for selection in selections],
         )
-        return dataset.xy_data(*selection), dataset.plot_data(*selection)
 
 
     @staticmethod
-    def fit_status(model_name, result):
-        status = f"{model_name} fit: R² = {result.r_squared:.6f}"
+    def plot_status(points):
+        count = sum(item.point_count for item in points)
+        series = f" in {len(points)} series" if len(points) > 1 else ""
+        return f"Plotted {count} points{series}"
+
+
+    @staticmethod
+    def fit_status(result):
+        status = f"{result.model.name} fit: R² = {result.r_squared:.6f}"
         if result.reduced_chi_squared is not None:
             status += f", χ²/ndf = {result.reduced_chi_squared:.4g}"
         return status

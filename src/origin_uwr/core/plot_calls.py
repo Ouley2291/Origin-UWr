@@ -6,20 +6,63 @@ PLOT_FUNCTIONS = {"plot", "fit"}
 
 
 def default_plot_title(x, y):
-    return f"{y} vs {x}"
+    return f"{joined_names(y)} vs {joined_names(x)}"
 
 
-def plot_call(x, y, style, model=None, x_error=None, y_error=None, title=None):
-    arguments = [x, y]
+def joined_names(names):
+    if isinstance(names, str):
+        return names
+    return ", ".join(dict.fromkeys(names))
+
+
+def plot_call(
+    x,
+    y,
+    style,
+    model=None,
+    x_error=None,
+    y_error=None,
+    title=None,
+    series=0,
+    x_range=None,
+    residuals=False,
+):
+    arguments = [argument_code(x, shared=True), argument_code(y)]
     if model is not None:
         arguments.append(repr(model))
-    arguments.append(f"style={style!r}")
-    for name, error in (("x_error", x_error), ("y_error", y_error)):
-        if error is not None:
-            arguments.append(f"{name}={error}")
+    options = [("style", argument_code(style, repr, shared=True))]
+    options += [
+        (name, argument_code(error, shared=True))
+        for name, error in (("x_error", x_error), ("y_error", y_error))
+        if argument_code(error, shared=True) != "None"
+    ]
+    if model is not None:
+        options += fit_options(series, x_range, residuals)
     if title is not None and title != default_plot_title(x, y):
-        arguments.append(f"title={title!r}")
+        options.append(("title", repr(title)))
+
+    arguments += [f"{name}={value}" for name, value in options]
     return f"{'plot' if model is None else 'fit'}({', '.join(arguments)})"
+
+
+def argument_code(value, code=str, shared=False):
+    if not isinstance(value, (list, tuple)):
+        return code(value)
+    items = [code(item) for item in value]
+    if len(items) == 1 or (shared and len(set(items)) == 1):
+        return items[0]
+    return f"[{', '.join(items)}]"
+
+
+def fit_options(series, x_range, residuals):
+    options = []
+    if series:
+        options.append(("series", series))
+    if x_range is not None:
+        options.append(("x_range", tuple(x_range)))
+    if residuals:
+        options.append(("residuals", True))
+    return options
 
 
 def replace_plot_call(code, title, call, append=True):
@@ -61,6 +104,10 @@ def call_title(node):
 
 
 def column_argument(node):
+    if isinstance(node, (ast.List, ast.Tuple)):
+        names = [column_argument(item) for item in node.elts]
+        is_plain = names and all(isinstance(name, str) for name in names)
+        return names if is_plain else None
     if isinstance(node, ast.Name):
         return node.id if is_column_name(node.id) else None
     if isinstance(node, ast.Constant) and isinstance(node.value, str):

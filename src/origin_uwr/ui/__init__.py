@@ -1,5 +1,5 @@
 from .code_editor import CodeEditor
-from .control_panel import ControlPanel, PlotSettings
+from .control_panel import ControlPanel
 from .data_table import DataTable
 from .fit_panel import FitPanel
 from .formula_bar import FormulaBar
@@ -14,6 +14,7 @@ from .plot_tabs import PlotTabs
 from .plot_themes import PlotTheme, ThemeLibrary
 from .python_window import PythonWindow
 from .script_session import ScriptSession
+from .sheet_tabs import SheetTabs
 from .uncertainty_input import UncertaintyInput
 
 __all__ = [
@@ -28,12 +29,12 @@ __all__ = [
     "PlotCanvas",
     "PlotCodeDialog",
     "PlotPanel",
-    "PlotSettings",
     "PlotStyleDialog",
     "PlotTabs",
     "PlotTheme",
     "PythonWindow",
     "ScriptSession",
+    "SheetTabs",
     "ThemeLibrary",
     "UncertaintyInput",
 ]

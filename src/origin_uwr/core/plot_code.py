@@ -1,5 +1,6 @@
 import ast
 import math
+import re
 import textwrap
 from dataclasses import dataclass
 
@@ -17,10 +18,24 @@ from .libraries import LIBRARIES, import_lines
 
 CODE_NAME = "<plot code>"
 LINE_WIDTH = 88
+SERIES_COLOR_COUNT = 5
 
 GRID_CODE = """\
 if theme.show_grid:
     ax.grid(True, color=theme.grid_color, linewidth=0.8)
+"""
+
+RESIDUALS_AXES_CODE = """\
+grid = fig.add_gridspec(2, 1, height_ratios=[3, 1])
+ax.set_subplotspec(grid[0])
+ax_residuals = fig.add_subplot(grid[1], sharex=ax)
+ax_residuals.set_xlabel(ax.get_xlabel())
+ax_residuals.set_ylabel('Residuals')
+ax.set_xlabel('')
+ax.tick_params(labelbottom=False)
+ax_residuals.axhline(0, color=theme.fit_color, linewidth=theme.data_line_width)
+if theme.show_grid:
+    ax_residuals.grid(True, color=theme.grid_color, linewidth=0.8)
 """
 
 SCRIPT_IMPORTS = """\
@@ -46,63 +61,95 @@ class PlotCodeParts:
     local_names: list[str]
 
 
-def generate_plot_code(data=None, style=None, result=None):
+def generate_plot_code(
+    data=None, style=None, result=None, others=(), fitted=0, residuals=False
+):
     if data is None:
         return GRID_CODE
 
-    parts = [
-        GRID_CODE,
-        selection_code(data),
-        data_code(data, style or {}),
-        labels_code(data),
-    ]
+    series = [(data, style or {}), *others]
+    pairs = [(item.x_label, item.y_label) for item, _ in series]
+    labels = series_labels(pairs) if others else ["Data"]
+
+    parts = [GRID_CODE]
+    for index, (item, options) in enumerate(series):
+        parts.append(selection_code(item, name_suffix(index)))
+        parts.append(data_code(item, options, labels[index], index))
+    parts.append("".join(f"{line}\n" for line in label_lines(pairs)))
+
     if result is not None:
-        parts.append(fit_code(result))
+        parts.append(fit_code(result, name_suffix(fitted)))
+    if result is not None or others:
+        parts.append("ax.legend()\n")
+    if result is not None and residuals:
+        parts.append(residuals_code(result, series[fitted][0], fitted))
     return "\n".join(parts)
 
 
-def selection_code(data):
+def name_suffix(index):
+    return f"_{index + 1}" if index else ""
+
+
+def selection_code(data, suffix=""):
     used = [data.x, data.y]
     used += [name for name in (data.x_error, data.y_error) if isinstance(name, str)]
     checks = " & ".join(f"~np.isnan({name})" for name in dict.fromkeys(used))
-    code = f"valid = {checks}\nx = {data.x}[valid]\ny = {data.y}[valid]\n"
+    valid = f"valid{suffix}"
+    code = (
+        f"{valid} = {checks}\n"
+        f"x{suffix} = {data.x}[{valid}]\n"
+        f"y{suffix} = {data.y}[{valid}]\n"
+    )
     for name, error in (("x_errors", data.x_error), ("y_errors", data.y_error)):
         if isinstance(error, str):
-            code += f"{name} = {error}[valid]\n"
+            code += f"{name}{suffix} = {error}[{valid}]\n"
         elif error is not None:
-            code += f"{name} = {number_code(error)}\n"
+            code += f"{name}{suffix} = {number_code(error)}\n"
     return code
 
 
-def data_code(data, style):
+def data_code(data, style, label="Data", index=0):
+    suffix = name_suffix(index)
     errors = []
     if data.x_error is not None:
-        errors.append("xerr=x_errors")
+        errors.append(f"xerr=x_errors{suffix}")
     if data.y_error is not None:
-        errors.append("yerr=y_errors")
+        errors.append(f"yerr=y_errors{suffix}")
     if errors:
         errors += ["elinewidth=theme.data_line_width", "capsize=3"]
 
     return call_code(
         "ax.errorbar" if errors else "ax.plot",
         [
-            "x",
-            "y",
+            f"x{suffix}",
+            f"y{suffix}",
             *errors,
-            "color=theme.data_color",
+            f"color={series_color(index)}",
             "linewidth=theme.data_line_width",
             "markersize=theme.marker_size",
             *(f"{name}={value!r}" for name, value in style.items()),
-            "label='Data'",
+            f"label={label!r}",
         ],
     )
 
 
-def labels_code(data):
-    return "".join(f"{line}\n" for line in label_lines(data.x_label, data.y_label))
+def series_color(index):
+    if index == 0:
+        return "theme.data_color"
+    return f"theme.series_colors[{(index - 1) % SERIES_COLOR_COUNT}]"
 
 
-def label_lines(x_label, y_label):
+def series_labels(pairs):
+    names = [y_label for _, y_label in pairs]
+    return [
+        f"{y_label} vs {x_label}" if names.count(y_label) > 1 else y_label
+        for x_label, y_label in pairs
+    ]
+
+
+def label_lines(pairs):
+    x_label = ", ".join(dict.fromkeys(x_label for x_label, _ in pairs))
+    y_label = ", ".join(dict.fromkeys(y_label for _, y_label in pairs))
     title = f"{y_label} vs {x_label}"
     return [
         f"ax.set_xlabel({x_label!r})",
@@ -111,20 +158,29 @@ def label_lines(x_label, y_label):
     ]
 
 
-def rename_labels(code, old_labels, new_labels):
-    renamed = dict(
-        zip(label_lines(*old_labels), label_lines(*new_labels), strict=True)
-    )
+def renamed_lines(old_pairs, new_pairs):
+    old_lines = label_lines(old_pairs)
+    new_lines = label_lines(new_pairs)
+    if len(old_pairs) > 1:
+        old_lines += [f"    label={name!r}," for name in series_labels(old_pairs)]
+        new_lines += [f"    label={name!r}," for name in series_labels(new_pairs)]
+    return dict(zip(old_lines, new_lines, strict=True))
+
+
+def replace_lines(code, renamed):
     return "\n".join(renamed.get(line, line) for line in code.split("\n"))
 
 
-def fit_code(result):
+def fit_code(result, suffix=""):
     parameters = "".join(
         f"{name} = {number_code(value)}\n"
-        for name, value in zip(
-            result.model.parameter_names, result.parameters, strict=True
-        )
+        for name, value in zip(result.model.code_names, result.parameters, strict=True)
     )
+    x = f"x{suffix}"
+    mask = ""
+    if result.x_range is not None:
+        mask = f"fitted = {range_code(x, result.x_range)}\n"
+        x = f"{x}[fitted]"
     curve = call_code(
         "ax.plot",
         [
@@ -138,11 +194,48 @@ def fit_code(result):
     )
     return (
         f"{parameters}"
-        "x_fit = np.linspace(x.min(), x.max(), 500)\n"
+        f"{mask}"
+        f"x_fit = np.linspace({x}.min(), {x}.max(), 500)\n"
         f"y_fit = {result.model.expression}\n"
         f"{curve}"
-        "ax.legend()\n"
     )
+
+
+def range_code(x, x_range):
+    low, high = x_range
+    checks = []
+    if low is not None:
+        checks.append(f"({x} >= {number_code(low)})")
+    if high is not None:
+        checks.append(f"({x} <= {number_code(high)})")
+    return " & ".join(checks)
+
+
+def residuals_code(result, data, index=0):
+    suffix = name_suffix(index)
+    selected = "" if result.x_range is None else "[fitted]"
+    model = re.sub(r"\bx_fit\b", f"x{suffix}", result.model.expression)
+    errors = []
+    if data.y_error is not None:
+        is_column = isinstance(data.y_error, str)
+        errors = [
+            f"yerr=y_errors{suffix}{selected if is_column else ''}",
+            "elinewidth=theme.data_line_width",
+            "capsize=3",
+        ]
+    points = call_code(
+        "ax_residuals.errorbar" if errors else "ax_residuals.plot",
+        [
+            f"x{suffix}{selected}",
+            f"residuals{selected}",
+            *errors,
+            f"color={series_color(index)}",
+            "linestyle=''",
+            "marker='o'",
+            "markersize=theme.marker_size",
+        ],
+    )
+    return f"{RESIDUALS_AXES_CODE}\nresiduals = y{suffix} - ({model})\n{points}"
 
 
 def call_code(function, arguments):

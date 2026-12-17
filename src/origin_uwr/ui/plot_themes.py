@@ -1,6 +1,7 @@
 import json
 from dataclasses import asdict, dataclass, fields, replace
 
+from matplotlib.colors import is_color_like
 from PySide6.QtCore import QObject, QSettings, Signal
 
 from .theme import ACCENT, BACKGROUND, BORDER, BUTTON, SURFACE, TEXT, mix
@@ -29,6 +30,13 @@ class PlotTheme:
     full_frame: bool = False
     ticks_inside: bool = False
     legend_frame: bool = False
+    series_colors: tuple[str, ...] = (
+        "#E76624",
+        "#338CED",
+        "#D28E05",
+        "#E24D8B",
+        "#9887EF",
+    )
 
 
     def rc(self):
@@ -88,6 +96,7 @@ REPORT_THEME = PlotTheme(
     full_frame=True,
     ticks_inside=True,
     legend_frame=True,
+    series_colors=("#F47230", "#257DE0", "#F2A600", "#6A4CE2", "#EE7FAC"),
 )
 
 DARK_THEME = PlotTheme(
@@ -99,6 +108,7 @@ DARK_THEME = PlotTheme(
     grid_color="#333333",
     data_color="#4FC3F7",
     fit_color="#FFB74D",
+    series_colors=("#E24D8B", "#0AAC23", "#9887EF", "#E76624", "#338CED"),
 )
 
 BUILT_IN_THEMES = {theme.name: theme for theme in (APP_THEME, REPORT_THEME, DARK_THEME)}
@@ -121,8 +131,19 @@ def theme_from_json(text, fallback):
     for field in fields(PlotTheme):
         default = getattr(fallback, field.name)
         value = data.get(field.name, default)
+        if field.name == "series_colors":
+            value = read_colors(value, default)
         values[field.name] = value if same_kind(value, default) else default
     return PlotTheme(**values)
+
+
+def read_colors(value, default):
+    is_valid = (
+        isinstance(value, (list, tuple))
+        and len(value) == len(default)
+        and all(is_color_like(color) for color in value)
+    )
+    return tuple(value) if is_valid else default
 
 
 def same_kind(value, default):

@@ -167,6 +167,7 @@ class PlotStyleDialog(QDialog):
 
     def show_theme(self, theme):
         self.loading = True
+        self.series_colors = theme.series_colors
 
         for name, button in self.color_buttons.items():
             button.set_color(getattr(theme, name))
@@ -210,6 +211,7 @@ class PlotStyleDialog(QDialog):
             data_line_width=self.data_width_spin.value(),
             fit_line_width=self.fit_width_spin.value(),
             marker_size=self.marker_size_spin.value(),
+            series_colors=self.series_colors,
             **colors,
             **options,
         )
