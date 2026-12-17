@@ -152,6 +152,23 @@ class ControlPanel(QWidget):
         )
 
 
+    def apply_settings(self, settings):
+        for combo, column in (
+            (self.x_combo, settings.x_column),
+            (self.y_combo, settings.y_column),
+        ):
+            if column < combo.count():
+                combo.setCurrentIndex(column)
+
+        self.x_error_input.set_uncertainty(settings.x_error)
+        self.y_error_input.set_uncertainty(settings.y_error)
+        self.style_combo.setCurrentText(settings.style)
+
+
+    def select_theme(self, name):
+        self.theme_combo.setCurrentText(name)
+
+
     def set_columns(self, names):
         for combo in (self.x_combo, self.y_combo):
             combo.clear()

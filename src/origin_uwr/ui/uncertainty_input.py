@@ -62,6 +62,18 @@ class UncertaintyInput(QWidget):
             self.column_combo.setCurrentIndex(selected)
 
 
+    def set_uncertainty(self, uncertainty):
+        if uncertainty is None:
+            self.mode_combo.setCurrentIndex(NONE)
+        elif uncertainty.column is not None:
+            self.mode_combo.setCurrentIndex(FROM_COLUMN)
+            if uncertainty.column < self.column_combo.count():
+                self.column_combo.setCurrentIndex(uncertainty.column)
+        else:
+            self.mode_combo.setCurrentIndex(CONSTANT)
+            self.value_edit.setText(str(uncertainty.value))
+
+
     def uncertainty(self):
         mode = self.mode_combo.currentIndex()
         if mode == FROM_COLUMN:

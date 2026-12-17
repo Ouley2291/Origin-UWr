@@ -15,7 +15,7 @@ from ..core import MODELS, fit, read_csv, write_csv
 from .control_panel import ControlPanel
 from .data_table import DataTable
 from .menu_bar import MenuBar
-from .plot_panel import PlotPanel
+from .plot_area import MINIMIZED_WIDTH, PlotArea
 from .plot_themes import ThemeLibrary
 
 CSV_FILTER = "CSV files (*.csv);;All files (*)"
@@ -46,16 +46,18 @@ class MainWindow(QMainWindow):
     def create_central_widget(self):
         self.table = DataTable()
         self.theme_library = ThemeLibrary(parent=self)
-        self.plot_panel = PlotPanel(self.theme_library)
+        self.plot_area = PlotArea(self.theme_library)
+        self.plot_tabs = self.plot_area.tabs
         self.control_panel = ControlPanel(self.theme_library)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(self.table)
-        splitter.addWidget(self.plot_panel)
-        splitter.addWidget(self.wrap_in_scroll_area(self.control_panel))
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([480, 680, 340])
-        self.setCentralWidget(splitter)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        self.splitter.addWidget(self.table)
+        self.splitter.addWidget(self.plot_area)
+        self.splitter.addWidget(self.wrap_in_scroll_area(self.control_panel))
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setCollapsible(1, False)
+        self.splitter.setSizes([480, 680, 340])
+        self.setCentralWidget(self.splitter)
 
 
     @staticmethod
@@ -78,16 +80,31 @@ class MainWindow(QMainWindow):
         self.table.columns_changed.connect(self.refresh_columns)
         self.control_panel.plot_requested.connect(self.plot_columns)
         self.control_panel.fit_requested.connect(self.fit_columns)
-        self.control_panel.plot_theme_changed.connect(self.plot_panel.set_plot_theme)
+        self.control_panel.plot_theme_changed.connect(self.plot_tabs.set_plot_theme)
+        self.plot_tabs.plot_selected.connect(self.show_plot_controls)
+        self.plot_area.minimized_changed.connect(self.resize_plot_area)
 
 
     def refresh_columns(self):
         self.control_panel.set_columns(self.table.column_names())
 
 
-    def clear_results(self):
-        self.plot_panel.clear_plot()
-        self.control_panel.clear_result()
+    def show_plot_controls(self, panel):
+        if panel.settings is not None:
+            self.control_panel.apply_settings(panel.settings)
+        self.control_panel.select_theme(panel.plot_theme.name)
+
+        if panel.fit_result is None:
+            self.control_panel.clear_result()
+        else:
+            self.control_panel.show_fit_result(panel.fit_result)
+
+
+    def resize_plot_area(self, minimized):
+        table, plots, controls = self.splitter.sizes()
+        target = MINIMIZED_WIDTH if minimized else self.plot_area.full_width
+        available = table + plots
+        self.splitter.setSizes([max(available - target, 0), target, controls])
 
 
     def update_title(self):
@@ -138,7 +155,8 @@ class MainWindow(QMainWindow):
         self.current_path = None
         self.current_delimiter = ","
         self.refresh_columns()
-        self.clear_results()
+        self.plot_tabs.start_new_data()
+        self.show_plot_controls(self.plot_tabs.current_panel())
         self.mark_saved()
         self.statusBar().showMessage("New table")
 
@@ -164,7 +182,8 @@ class MainWindow(QMainWindow):
         self.current_path = path
         self.current_delimiter = dataset.delimiter
         self.refresh_columns()
-        self.clear_results()
+        self.plot_tabs.start_new_data()
+        self.show_plot_controls(self.plot_tabs.current_panel())
         self.mark_saved()
         self.statusBar().showMessage(f"Loaded {dataset.row_count} rows from {path}")
 
@@ -212,7 +231,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Plot", str(error))
             return
 
-        self.plot_panel.show_plot(data, settings.style)
+        self.plot_area.restore()
+        self.plot_tabs.current_panel().show_plot(data, settings)
+        self.control_panel.clear_result()
         self.statusBar().showMessage(f"Plotted {data.point_count} points")
 
 
@@ -226,7 +247,8 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Fit", str(error))
             return
 
-        self.plot_panel.show_fit(data, result, settings.style)
+        self.plot_area.restore()
+        self.plot_tabs.current_panel().show_fit(data, result, settings)
         self.control_panel.show_fit_result(result)
         self.statusBar().showMessage(self.fit_status(model_name, result))
 

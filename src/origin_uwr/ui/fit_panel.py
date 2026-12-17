@@ -51,6 +51,7 @@ class FitPanel(QGroupBox):
 
 
     def show_result(self, result):
+        self.model_combo.setCurrentText(result.model.name)
         self.result_view.setPlainText(result.summary())
 
 

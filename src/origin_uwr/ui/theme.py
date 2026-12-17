@@ -304,6 +304,39 @@ QCheckBox::indicator:checked {{
     border-color: {ACCENT};
 }}
 
+QTabBar {{
+    background: {BACKGROUND};
+}}
+QTabBar::tab {{
+    background: {SURFACE};
+    color: {MUTED_TEXT};
+    border: 1px solid {BORDER};
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    padding: 6px 12px;
+    margin-right: 2px;
+}}
+QTabBar::tab:hover {{
+    color: {TEXT};
+}}
+QTabBar::tab:selected {{
+    background: {HEADER};
+    color: {TEXT};
+    border-bottom: 2px solid {ACCENT};
+}}
+QToolButton#plotAreaButton {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: 5px;
+    min-width: 24px;
+    min-height: 22px;
+    font-weight: 600;
+}}
+QToolButton#plotAreaButton:hover {{
+    background: {BUTTON};
+}}
+
 QSplitter::handle {{
     background: {BACKGROUND};
 }}

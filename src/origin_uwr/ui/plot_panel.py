@@ -9,6 +9,8 @@ class PlotPanel(QWidget):
     def __init__(self, theme_library, parent=None):
         super().__init__(parent)
 
+        self.settings = None
+        self.fit_result = None
         self.canvas = PlotCanvas(self)
         self.toolbar = PlotToolbar(self.canvas, self, theme_library)
 
@@ -18,19 +20,28 @@ class PlotPanel(QWidget):
         layout.addWidget(self.canvas, stretch=1)
 
 
-    def show_plot(self, data, style):
-        self.canvas.plot(data, style)
+    @property
+    def is_empty(self):
+        return self.canvas.data is None
 
 
-    def show_fit(self, data, result, style):
-        self.show_plot(data, style)
+    @property
+    def plot_theme(self):
+        return self.canvas.plot_theme
+
+
+    def show_plot(self, data, settings):
+        self.settings = settings
+        self.fit_result = None
+        self.canvas.plot(data, settings.style)
+
+
+    def show_fit(self, data, result, settings):
+        self.show_plot(data, settings)
+        self.fit_result = result
         x_smooth = np.linspace(data.x.min(), data.x.max(), 500)
         self.canvas.add_curve(x_smooth, result.evaluate(x_smooth), result.model.name)
 
 
     def set_plot_theme(self, theme):
         self.canvas.set_plot_theme(theme)
-
-
-    def clear_plot(self):
-        self.canvas.clear_plot()
